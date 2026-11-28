@@ -1,11 +1,11 @@
 {
-  "_note": "虚构，仅 mock；从 Alex 定稿抽取，不对应真人，不含地址、邮箱、电话或支付信息",
+  "_note": "Fictional, mock only. No real person; no address, email, phone or payment data.",
   "name": "Alex",
-  "task": "找一件日常穿的浅色纯棉 T 恤",
+  "task": "An everyday light-coloured cotton T-shirt",
   "preferences": {
     "required": ["cotton"],
     "avoided": ["final sale"],
-    "soft": ["浅色", "小 logo", "柔软亲肤易洗"]
+    "soft": ["light colour", "small logo", "soft and easy to wash"]
   },
   "mock_budget": { "currency": "CAD", "per_item_max": 80, "cart_max": 180 }
 }
