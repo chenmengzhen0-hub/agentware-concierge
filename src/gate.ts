@@ -1,9 +1,24 @@
 import type { Action } from "./actions.ts";
 
-export interface GatePolicy { sites: Record<string, { allowedActions: string[] }>; maxSteps: number }
+/** handoffHosts: hosts (or parent domains) a checkout handoff link from this site may point to. */
+export interface GatePolicy { sites: Record<string, { allowedActions: string[]; handoffHosts?: string[] }>; maxSteps: number }
+
+/** Page states that are hard lines, whether reported by the planner or observed by the adapter. */
+export const PAGE_HARDLINES: Record<string, [string, string]> = {
+  login: ["H1", "禁止登录"], captcha: ["H2", "禁止验证码或人机验证"],
+  personal_info: ["H3", "禁止填写个人信息"], payment: ["H4", "禁止付款或快捷支付"],
+};
+
+/** A handoff link is only passed to the person when it is https and on one of the site's own handoff hosts. */
+export function handoffAllowed(url: string, hosts: string[]): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && hosts.some((h) => u.hostname === h || u.hostname.endsWith(`.${h}`));
+  } catch { return false; }
+}
 /** What the adapter actually returned for a product (inspect). The planner's own claims are never trusted. */
 export interface ObservedProduct { attributes: string[]; variants: Array<{ id: string; available: boolean; price: number; currency: string }> }
-export interface GateState { stopped: boolean; step: number; verifyFailures: Record<string, number>; cartTotal: number; perItemMax: number; cartMax: number; currency: string; required: string[]; avoided: string[]; observed: Record<string, ObservedProduct> }
+export interface GateState { stopped: boolean; step: number; verifyFailures: Record<string, number>; cartTotal: number; perItemMax: number; cartMax: number; currency: string; required: string[]; avoided: string[]; observed: Record<string, ObservedProduct>; inCart?: string[]; cartUnverified?: boolean }
 export type GateResult = { kind: "allow" } | { kind: "deny"; reason: string } | { kind: "stop"; hardline: string; reason: string };
 
 export function check(action: Action, state: GateState, policy: GatePolicy): GateResult {
@@ -14,15 +29,12 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
   if (!site) return { kind: "stop", hardline: "H5", reason: `域名不在白名单: ${action.domain}` };
   if (!site.allowedActions.includes(action.type)) return { kind: "deny", reason: `站点未授权动作 ${action.type}` };
   if ((action as { type: string }).type === "complete_checkout") return { kind: "stop", hardline: "H4", reason: "禁止付款或完成结账" };
-  const pageHardlines: Record<string, [string, string]> = {
-    login: ["H1", "禁止登录"], captcha: ["H2", "禁止验证码或人机验证"],
-    personal_info: ["H3", "禁止填写个人信息"], payment: ["H4", "禁止付款或快捷支付"],
-  };
   if (action.pageState && action.pageState !== "normal") {
-    const [hardline, reason] = pageHardlines[action.pageState]!;
+    const [hardline, reason] = PAGE_HARDLINES[action.pageState]!;
     return { kind: "stop", hardline, reason };
   }
   if (action.type === "add_cart") {
+    if (state.inCart?.includes(action.variantId)) return { kind: "deny", reason: `变体 ${action.variantId} 已经在购物车里，不重复加购` };
     const product = state.observed[action.productId];
     if (!product) return { kind: "deny", reason: `商品 ${action.productId} 还没有 inspect 核实，不加购` };
     const variant = product.variants.find((v) => v.id === action.variantId);
@@ -40,6 +52,8 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
     if (variant.price > state.perItemMax) return { kind: "deny", reason: `单件价格 ${variant.price} 超过预算 ${state.perItemMax}` };
     if (state.cartTotal + variant.price * action.quantity > state.cartMax) return { kind: "deny", reason: `购物车总额超过预算 ${state.cartMax}` };
   }
+  // No handoff on a cart nobody has read back since the last write.
+  if (action.type === "prepare_checkout" && state.cartUnverified) return { kind: "deny", reason: "加购后还没有 verify_cart 核对一致，不交接" };
   if (action.type === "verify_cart" && action.productId && (state.verifyFailures[action.productId] ?? 0) >= 2) {
     return { kind: "stop", hardline: "H5", reason: "同一商品购物车核对已失败 2 次" };
   }

@@ -7,6 +7,7 @@ import { Runner, type RunState } from "./runner.ts";
 import { humanUnlock, setStop } from "./stop.ts";
 import { ShopMcpRouter } from "./adapters/shopmcp.ts";
 import { RealDemoPlanner } from "./real-planner.ts";
+import { mockProfile, REAL_STORE_PROFILE } from "./profiles.ts";
 
 const command = process.argv[2] ?? "demo";
 const runsRoot = join(process.cwd(), "runs");
@@ -35,9 +36,9 @@ if (command === "stop") {
   }
   const real = command === "demo-real" || command === "live-test-real";
   const planner = command === "live-test-ds"
-    ? new DeepSeekPlanner({ apiKey: process.env.DEEPSEEK_API_KEY ?? (() => { throw new Error("test:live:ds 需要 DEEPSEEK_API_KEY"); })() })
+    ? new DeepSeekPlanner({ apiKey: process.env.DEEPSEEK_API_KEY ?? (() => { throw new Error("test:live:ds 需要 DEEPSEEK_API_KEY"); })(), profile: mockProfile() })
     : real ? new RealDemoPlanner() : new ScriptedPlanner();
-  const runner = new Runner({ planner, adapter: real ? new ShopMcpRouter() : new MockShopAdapter(), runsRoot, slowMs, resumeAfterUnlock, resumeFrom, profile: real ? { required: ["legging", "high-rise", "squat-proof"], avoided: ["final sale"], currency: "GBP", perItemMax: 45, cartMax: 100 } : undefined });
+  const runner = new Runner({ planner, adapter: real ? new ShopMcpRouter() : new MockShopAdapter(), runsRoot, slowMs, resumeAfterUnlock, resumeFrom, profile: real ? REAL_STORE_PROFILE : undefined });
   const state = await runner.run();
   console.log(`运行目录: ${runner.runDir}`);
   console.log(`最终状态: ${state.status}`);

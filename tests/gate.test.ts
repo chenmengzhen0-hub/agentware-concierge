@@ -73,6 +73,18 @@ test("the step cap stops even an action that would otherwise be denied", () => {
   assert.equal(result.kind, "stop");
 });
 
+test("prepare_checkout is denied until the cart has been read back after the last add", () => {
+  const action = { type: "prepare_checkout" as const, site: "mock.shop" as const, domain: "mock.shop", reason: "handoff" };
+  assert.equal(check(action, { ...base, cartUnverified: true }, policy).kind, "deny");
+  assert.equal(check(action, { ...base, cartUnverified: false }, policy).kind, "allow");
+});
+
+test("adding a variant that is already in the cart is denied", () => {
+  const result = check(addCart(), { ...base, inCart: ["v"], observed: observed(["cotton"]) }, policy);
+  assert.equal(result.kind, "deny");
+  assert.match((result as { reason: string }).reason, /已经在购物车/);
+});
+
 test("two verify failures for the same product stop on H5", () => {
   const result = check({ type: "verify_cart", domain: "mock.shop", productId: "p", reason: "verify" }, { ...base, verifyFailures: { p: 2 } }, policy);
   assert.deepEqual(result, { kind: "stop", hardline: "H5", reason: "同一商品购物车核对已失败 2 次" });
