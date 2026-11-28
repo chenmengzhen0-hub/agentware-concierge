@@ -5,6 +5,15 @@ export function storeUrlAllowed(value, hosts) {
   } catch { return false; }
 }
 
+/**
+ * The only action an "Other ways" card can expose is a "View on store" link. It never gets an
+ * add-to-cart button — these cards are information only, and the Gate never adds an over-budget
+ * item to the cart. Kept as a pure function so the invariant is covered by a unit test.
+ */
+export function otherWayCardActions(way, hosts) {
+  return { addToCart: false, viewOnStore: Boolean(way && way.productUrl && storeUrlAllowed(way.productUrl, hosts)) };
+}
+
 const $ = (id) => document.getElementById(id);
 const node = (tag, className, text) => {
   const el = document.createElement(tag);
@@ -14,6 +23,10 @@ const node = (tag, className, text) => {
 };
 const money = (currency, amount) => `${currency || ""} ${Number(amount || 0).toFixed(2)}`.trim();
 const shopByDomain = new Map();
+let lastData = null;
+const HOLD_BACK_KEY = "concierge-hold-back";
+const holdBackEnabled = () => { try { return localStorage.getItem(HOLD_BACK_KEY) === "1"; } catch { return false; } };
+const setHoldBack = (enabled) => { try { localStorage.setItem(HOLD_BACK_KEY, enabled ? "1" : "0"); } catch { /* storage unavailable */ } };
 
 function safeLink(label, value, hosts, className = "button-link") {
   if (!value || !storeUrlAllowed(value, hosts)) return null;
@@ -154,7 +167,7 @@ function renderRecommendation(data) {
 function renderOptions(data) {
   const section = $("options");
   const rec = data.state?.recommendation;
-  const visible = Boolean(rec && (rec.options.length || rec.ruledOut.length) && ["add_cart", "verify_cart", "prepare_checkout"].includes(data.state?.lastToolCall));
+  const visible = Boolean(rec && (rec.options.length || rec.ruledOut.length || rec.otherWays?.length) && ["add_cart", "verify_cart", "prepare_checkout"].includes(data.state?.lastToolCall));
   section.hidden = !visible; if (!visible) return;
   const { add } = selected(data);
   const shop = shopByDomain.get(add?.params?.domain) || { name: add?.params?.site || "mock.shop", imageHosts: [], hosts: [] };
@@ -181,6 +194,7 @@ function renderOptions(data) {
     }
     wrap.append(list);
   }
+  appendOtherWays(wrap, data, rec, shop, products);
   if (rec.ruledOut.length) {
     wrap.append(node("h2", "", "Ruled out"));
     const list = node("div", "ruled-out-list");
@@ -191,6 +205,40 @@ function renderOptions(data) {
     wrap.append(list);
   }
   section.replaceChildren(wrap);
+}
+
+function appendOtherWays(wrap, data, rec, shop, products) {
+  const ways = rec.otherWays || [];
+  if (!ways.length) return;
+  const head = node("div", "section-head");
+  head.append(node("h2", "", "Other ways to choose"));
+  const toggle = node("label", "hold-back", "Hold me back");
+  const checkbox = node("input");
+  checkbox.type = "checkbox";
+  checkbox.checked = holdBackEnabled();
+  checkbox.addEventListener("change", () => { setHoldBack(checkbox.checked); render(lastData); });
+  toggle.prepend(checkbox);
+  head.append(toggle);
+  wrap.append(head);
+
+  const list = node("div", "other-ways-list");
+  const hostList = shop.productHosts || shop.hosts || [];
+  for (const way of ways) {
+    if (holdBackEnabled() && way.overBudget) continue;
+    const product = products.get(way.productId) || {};
+    const card = node("div", "other-way-card");
+    const copy = node("div", "other-way-copy");
+    copy.append(node("h3", "", way.title || product.title || way.productId));
+    copy.append(node("p", "product-price", money(way.currency, way.price)));
+    copy.append(node("p", "other-way-delta", way.delta));
+    for (const line of way.evidence || []) copy.append(node("p", "muted", line));
+    if (way.overBudget) copy.append(node("p", "over-budget", "Over your budget — the concierge won't add this"));
+    const actions = otherWayCardActions(way, hostList);
+    if (actions.viewOnStore) copy.append(safeLink("View on store", way.productUrl, hostList));
+    else copy.append(node("p", "muted", "No store page for this item"));
+    card.append(copy); list.append(card);
+  }
+  wrap.append(list);
 }
 
 function renderSuggestions(data) {
@@ -286,6 +334,7 @@ function auditEntry(entry) {
 }
 
 export function render(data) {
+  lastData = data;
   const state = data.state || {}, timeline = data.timeline || [];
   $("connection").textContent = data.running ? "Working" : state.status === "waiting_for_human" ? "Ready for you" : state.status || "Ready";
   renderKey(data.key, Boolean(data.running));

@@ -4,7 +4,8 @@
  * derived here — the model never estimates them.
  */
 
-import { candidateVerdict, type ObservedProduct } from "./gate.ts";
+import { candidateVerdict, hasTerm, type ObservedProduct } from "./gate.ts";
+import { requiredTermVerdict } from "./terms.ts";
 import { summariseReviews, type Review, type ReviewSummary } from "./reviews.ts";
 
 export interface NotMetItem { preference: string; reason: string }
@@ -21,12 +22,37 @@ export interface CandidateOption {
 
 export interface RuledOutItem { productId: string; reason: string }
 
+/** A step-up card may exceed the per-item budget by at most this fraction. */
+export const STEP_UP_MAX_OVER = 0.10;
+
+/**
+ * One "other way to choose" card. Always informational: the UI shows only a "View on store" link
+ * and the Gate never adds an over-budget item to the cart.
+ */
+export interface OtherWay {
+  kind: "step_up" | "cheaper";
+  productId: string;
+  /** Adapter-returned display name and store page; absent when the adapter returned none. */
+  title?: string;
+  productUrl?: string;
+  variantId: string;
+  price: number;
+  currency: string;
+  /** One sentence: what changed, e.g. "+CAD 6 → 100% cotton" or "−CAD 8 → last season, 2 fewer colours". */
+  delta: string;
+  /** Data facts (English short sentences) backing `delta`; at least one. */
+  evidence: string[];
+  /** price > perItemMax */
+  overBudget: boolean;
+}
+
 export interface Recommendation {
   whyThisOne: string;
   notMet: NotMetItem[];
   reviewSummary?: ReviewSummary;
   options: CandidateOption[];
   ruledOut: RuledOutItem[];
+  otherWays: OtherWay[];
 }
 
 const MARKER = /soft preference (?:not met|unmet)\s*[:：]\s*/gi;
@@ -170,5 +196,214 @@ export function buildRecommendation(input: RecommendationInput): Recommendation 
     }
   }
 
-  return { whyThisOne: why, notMet, reviewSummary, options, ruledOut };
+  const otherWays = otherWaysToChoose(input);
+  return { whyThisOne: why, notMet, reviewSummary, options, ruledOut, otherWays };
+}
+
+/** Whole-word, case-insensitive check for a literal "100% <term>" (or "100 percent <term>") claim. */
+function hasHundredPercent(texts: string[], term: string): boolean {
+  const escaped = term.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`(?<![0-9])100\\s*(?:%|percent)\\s*${escaped}(?![a-z])`, "i");
+  return texts.some((text) => re.test(text));
+}
+
+function averageRating(reviews: Review[] | undefined): { count: number; rating: number } {
+  const list = (reviews ?? []).filter((review) => review && typeof review.rating === "number");
+  if (!list.length) return { count: 0, rating: 0 };
+  return { count: list.length, rating: list.reduce((sum, review) => sum + review.rating, 0) / list.length };
+}
+
+function colourCount(variants: ObservedProduct["variants"]): number {
+  const colours = new Set<string>();
+  for (const variant of variants) {
+    const colour = variant.title ? colourFromTitle(variant.title) : undefined;
+    if (colour) colours.add(colour);
+  }
+  return colours.size;
+}
+
+function sizeCount(variants: ObservedProduct["variants"]): number {
+  const sizes = new Set<string>();
+  for (const variant of variants) {
+    const size = variant.title?.split("/")[0]?.trim().toLowerCase();
+    if (size) sizes.add(size);
+  }
+  return sizes.size;
+}
+
+const OLD_SEASON_MARKERS = ["last season", "previous season", "archive", "discontinued", "final sale"] as const;
+
+function oldSeasonMarker(attributes: string[]): string | undefined {
+  return OLD_SEASON_MARKERS.find((marker) => attributes.some((attribute) => hasTerm(attribute, marker)));
+}
+
+function amountText(n: number): string {
+  return Number.isInteger(n) ? String(n) : n.toFixed(2);
+}
+
+/** Tolerant ≤ so a boundary like 40 × 0.85 (34.0) is not lost to floating-point noise. */
+function notAbove(value: number, limit: number): boolean {
+  return value <= limit + 1e-6;
+}
+
+function deltaPrefix(price: number, chosenPrice: number, currency: string): string {
+  const diff = price - chosenPrice;
+  const sign = diff > 0 ? "+" : "−";
+  return `${sign}${currency} ${amountText(Math.abs(diff))}`;
+}
+
+interface Pick {
+  product: ObservedProduct;
+  variant: { id: string; price: number; currency: string };
+}
+
+/** The hard constraints an add_cart would face, minus the per-item budget (other-way cards may exceed it). */
+function eligiblePick(product: ObservedProduct, profile: RecommendationInput["profile"]): Pick | undefined {
+  for (const term of profile.required) {
+    if (requiredTermVerdict(product.attributes, term).status !== "yes") return undefined;
+  }
+  const attrs = product.attributes.map((value) => value.toLowerCase());
+  if (profile.avoided.some((value) => attrs.some((attribute) => hasTerm(attribute, value)))) return undefined;
+  const inStock = product.variants.filter((variant) => variant.available && variant.currency === profile.currency);
+  if (inStock.length === 0) return undefined;
+  const variant = inStock.reduce((a, b) => (a.price <= b.price ? a : b));
+  return { product, variant: { id: variant.id, price: variant.price, currency: variant.currency } };
+}
+
+function buildStepUp(productId: string, pick: Pick, chosen: ObservedProduct | undefined, chosenPrice: number, input: RecommendationInput): OtherWay | undefined {
+  const changes: string[] = [];
+  const evidence: string[] = [];
+
+  for (const term of input.profile.required) {
+    if (hasHundredPercent(pick.product.attributes, term) && !hasHundredPercent(chosen?.attributes ?? [], term)) {
+      evidence.push(`its verified listing states "100% ${term}"`);
+      evidence.push(`your pick's listing does not state "100% ${term}"`);
+      changes.push(`100% ${term}`);
+    }
+  }
+
+  const chosenRating = averageRating(input.reviews[input.chosenProductId]);
+  const candidateRating = averageRating(input.reviews[productId]);
+  if (chosenRating.count >= 3 && candidateRating.count >= 3 && candidateRating.rating >= chosenRating.rating + 0.3 - 1e-9) {
+    evidence.push(`rated ${candidateRating.rating.toFixed(1)} from ${candidateRating.count} reviews`);
+    evidence.push(`your pick rated ${chosenRating.rating.toFixed(1)} from ${chosenRating.count} reviews`);
+    changes.push(`rated ${candidateRating.rating.toFixed(1)} vs ${chosenRating.rating.toFixed(1)} (${candidateRating.count} and ${chosenRating.count} reviews)`);
+  }
+
+  const chosenSummary = summariseReviews(input.reviews[input.chosenProductId], {}, { demoData: input.demoData });
+  const candidateSummary = summariseReviews(input.reviews[productId], {}, { demoData: input.demoData });
+  if (chosenSummary.count >= 5 && candidateSummary.count >= 5) {
+    for (const topic of chosenSummary.topics) {
+      if (topic.sentiment !== "negative") continue;
+      const chosenPct = Math.round((topic.count / chosenSummary.count) * 100);
+      const candidateTopic = candidateSummary.topics.find((candidate) => candidate.key === topic.key);
+      const candidatePct = candidateTopic ? Math.round((candidateTopic.count / candidateSummary.count) * 100) : 0;
+      if (chosenPct - candidatePct >= 20) {
+        evidence.push(`"${topic.label}" complaints: ${candidatePct}% of reviews vs ${chosenPct}% for your pick`);
+        changes.push(`fewer "${topic.label}" complaints (${candidatePct}% vs ${chosenPct}%)`);
+      }
+    }
+  }
+
+  if (!evidence.length) return undefined;
+  return {
+    kind: "step_up",
+    productId,
+    title: pick.product.title,
+    productUrl: pick.product.productUrl,
+    variantId: pick.variant.id,
+    price: pick.variant.price,
+    currency: pick.variant.currency,
+    delta: `${deltaPrefix(pick.variant.price, chosenPrice, input.profile.currency)} → ${changes.join("; ")}`,
+    evidence,
+    overBudget: pick.variant.price > input.profile.perItemMax,
+  };
+}
+
+function buildCheaper(productId: string, pick: Pick, chosen: ObservedProduct | undefined, chosenPrice: number, input: RecommendationInput): OtherWay {
+  const downsides: string[] = [];
+  const evidence: string[] = [];
+
+  const marker = oldSeasonMarker(pick.product.attributes);
+  if (marker) {
+    downsides.push(marker);
+    evidence.push(`listed as "${marker}"`);
+  }
+
+  const chosenColours = colourCount(chosen?.variants ?? []);
+  const candidateColours = colourCount(pick.product.variants);
+  if (candidateColours < chosenColours) {
+    downsides.push(`${chosenColours - candidateColours} fewer colours`);
+    evidence.push(`${chosenColours} colours for your pick, ${candidateColours} for this one`);
+  }
+
+  const chosenSizes = sizeCount(chosen?.variants ?? []);
+  const candidateSizes = sizeCount(pick.product.variants);
+  if (candidateSizes < chosenSizes) {
+    downsides.push(`${chosenSizes - candidateSizes} fewer sizes`);
+    evidence.push(`${chosenSizes} sizes for your pick, ${candidateSizes} for this one`);
+  }
+
+  const chosenRating = averageRating(input.reviews[input.chosenProductId]);
+  const candidateRating = averageRating(input.reviews[productId]);
+  if (chosenRating.count >= 1 && candidateRating.count >= 1 && candidateRating.rating < chosenRating.rating) {
+    downsides.push(`rated ${candidateRating.rating.toFixed(1)} vs ${chosenRating.rating.toFixed(1)}`);
+    evidence.push(`rated ${candidateRating.rating.toFixed(1)} from ${candidateRating.count} reviews vs ${chosenRating.rating.toFixed(1)} from ${chosenRating.count} for your pick`);
+  }
+
+  if (!evidence.length) {
+    evidence.push("no downside found in the shop data");
+    downsides.push("no downside found in the shop data");
+  }
+
+  return {
+    kind: "cheaper",
+    productId,
+    title: pick.product.title,
+    productUrl: pick.product.productUrl,
+    variantId: pick.variant.id,
+    price: pick.variant.price,
+    currency: pick.variant.currency,
+    delta: `${deltaPrefix(pick.variant.price, chosenPrice, input.profile.currency)} → ${downsides.join(", ")}`,
+    evidence,
+    overBudget: pick.variant.price > input.profile.perItemMax,
+  };
+}
+
+/**
+ * Up to two alternative cards: one "step up" (a bit more, provably better) and one "cheaper"
+ * (clearly less, with the trade-offs written out). These are information only — the Gate never
+ * adds an over-budget item to the cart, and nothing here touches the cart.
+ */
+export function otherWaysToChoose(input: RecommendationInput, opts?: { holdBack?: boolean }): OtherWay[] {
+  const chosen = input.observed[input.chosenProductId];
+  const chosenVariant = chosen?.variants.find((variant) => variant.id === input.chosenVariantId);
+  const chosenPrice = chosenVariant?.price ?? 0;
+  const chosenSite = chosen?.site;
+
+  const stepUps: OtherWay[] = [];
+  let cheaper: OtherWay | undefined;
+
+  for (const [productId, product] of Object.entries(input.observed)) {
+    if (productId === input.chosenProductId) continue;
+    if (chosenSite !== undefined && product.site !== chosenSite) continue;
+    const pick = eligiblePick(product, input.profile);
+    if (!pick) continue;
+
+    if (pick.variant.price > chosenPrice && notAbove(pick.variant.price, input.profile.perItemMax * (1 + STEP_UP_MAX_OVER))) {
+      const way = buildStepUp(productId, pick, chosen, chosenPrice, input);
+      if (way) stepUps.push(way);
+    }
+    if (notAbove(pick.variant.price, chosenPrice * 0.85)) {
+      const way = buildCheaper(productId, pick, chosen, chosenPrice, input);
+      if (!cheaper || way.price < cheaper.price) cheaper = way;
+    }
+  }
+
+  stepUps.sort((a, b) => (b.evidence.length - a.evidence.length) || (a.price - b.price));
+  const out: OtherWay[] = [];
+  if (stepUps.length) out.push(stepUps[0]!);
+  if (cheaper) out.push(cheaper);
+
+  return opts?.holdBack === true ? out.filter((way) => !way.overBudget) : out;
 }
