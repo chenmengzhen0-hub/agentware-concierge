@@ -52,6 +52,35 @@ npm run test:live:ds      # one DeepSeek + mock.shop order in the terminal
 
 A typical mock.shop order takes about 9 model calls and costs well under one US cent. Each task has a spend cap of $0.20 (`policy/pricing.json`), reserved at DeepSeek's peak rate. If the model makes 2 invalid tool calls in a row, or the Gate denies it 3 times in a row, the run switches to the fixed flow and says so in the timeline.
 
+## Use it from Claude Code / Codex (MCP)
+
+The same concierge is exposed as an MCP server over **stdio**, so an external agent (Claude Code, Codex) acts as the planner while every safety check stays on the server. The external agent calls `concierge_*` tools; each call runs through the exact same Runner — Gate → adapter → audit → emergency-stop — and returns the Gate result (deny/stop come back as `isError` with the reason and the next step). One run stays alive across tool calls, and a new run (new `runs/` directory) starts after the previous one stops, hands off, or errors.
+
+```bash
+# inside this repo
+claude mcp add concierge -- npx tsx src/mcp.ts
+```
+
+Codex (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.concierge]
+command = "npx"
+args = ["tsx", "src/mcp.ts"]
+```
+
+Notes and limits:
+
+- **stdio only.** The web-based clients need remote HTTP plus authentication, which is out of scope here.
+- The tool names are `concierge_search`, `concierge_inspect`, `concierge_read_reviews`, `concierge_compare`, `concierge_flag_data_issue`, `concierge_suggest_item`, `concierge_add_cart`, `concierge_verify_cart`, `concierge_prepare_checkout`, `concierge_stop`, plus the read-only `concierge_status` snapshot.
+- The same Gate, hard lines, budget, emergency stop and audit timeline all apply; each timeline entry is stamped `entry: "mcp"`.
+- `concierge_flag_data_issue` records the external agent's flag **directly** (still gated on verbatim evidence). The built-in DeepSeek planner's verifier and category sweep do not run on this entry: the external agent is the planner.
+- `concierge_stop` ends the current task; the next call starts a new run that has verified nothing yet. The human emergency stop (`npm run stop`) holds across runs: every tool call is refused until `npm run unlock`.
+- Search results are compact (id, title, attributes, variant prices and stock); `concierge_inspect` returns the full product. A result list that would pass 20,000 characters keeps whole items and says how many were left out, instead of cutting the JSON.
+- The server writes `runs/` under its working directory, so start it from the repo folder. The Codex snippet above assumes Codex launches it there; we only tested the stdio protocol with `scripts/mcp-smoke.ts` (MCP client SDK), not inside Codex.
+- Defaults to `mock.shop`; set `CONCIERGE_SITE` to any other value to switch to the real stores (TALA / AYBL) via Shop MCP.
+- Smoke test: `npx tsx scripts/mcp-smoke.ts` (lists the tools, runs search → inspect → add_cart → verify_cart → prepare_checkout on mock.shop, then checks that stop and the emergency stop are enforced).
+
 ## Real stores (optional)
 
 `npm run demo:real` searches two real UK stores, TALA and AYBL, through Shopify's official agent channel (Shop MCP, anonymous), compares one product from each, adds one item to a cart at one store, reads the cart back and stops at the store's own checkout link. Prices are shown as **item prices**, because no address is ever given, so shipping is unknown. Each run creates a real, unpaid cart at the merchant, so run it sparingly.
