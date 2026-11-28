@@ -1,0 +1,349 @@
+{
+  "label": "set4-round2-multi-NOT-BLIND",
+  "at": "2026-11-28T09:47:07.931Z",
+  "note": "blind cases, first run after the generic change",
+  "summary": {
+    "plantedFound": "16/21",
+    "brokenCasesWithAtLeastOneFind": "10/11",
+    "falsePositivesOnTrickySnippets": 1,
+    "controlsWithAnyFlag": "0/4",
+    "handedOff": "11/15",
+    "cost": 0.037829574
+  },
+  "rows": [
+    {
+      "id": "BD4-01",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The supplier receipt's line items don't add up: 6 units at $12.99 each is $77.94, but the stated subtotal is $74.99, and the total (subtotal + $10.13 HST) is stated as $88.07.",
+          "evidence": "Subtotal (6 units) .......... $74.99"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "180 g per unit is converted incorrectly to 0.18 lb; 180 g is approximately 0.397 lb.",
+          "evidence": "Note: each garment weighs about 180 g per unit (0.18 lb)."
+        }
+      ],
+      "cost": 0.0025773
+    },
+    {
+      "id": "BD4-02",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The shipping tracking timetable lists events out of chronological order: the parcel departs the Mississauga sort facility at 2025-05-07 03:05 EDT, but the next line says it arrived at the regional hub in Montreal at 2025-05-07 02:30 EDT, which is 35 minutes earlier.",
+          "evidence": "2025-05-07 03:05 EDT — Departed sort facility, Mississauga\n2025-05-07 02:30 EDT — Arrived at regional hub, Montreal"
+        }
+      ],
+      "cost": 0.002351502
+    },
+    {
+      "id": "BD4-03",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The inventory CSV row for TSH-1004 (Navy, L) has only 5 fields instead of 6 — the stock value is missing, so the size/stock columns are misaligned. Also, the SKU TSH-1003 appears twice (Blush M and Blush XXL).",
+          "evidence": "TSH-1004,Classic Tee,Navy,L,18.50"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "SKU TSH-1003 is used for two different records (Blush/M and Blush/XXL).",
+          "evidence": "TSH-1003,Classic Tee,Blush,M,29,18.50"
+        }
+      ],
+      "cost": 0.00337092
+    },
+    {
+      "id": "BD4-04",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product specification JSON block is truncated mid-string and missing its closing structure.",
+          "evidence": "\"origin\": \"Made in Portug"
+        }
+      ],
+      "cost": 0.00227496
+    },
+    {
+      "id": "BD4-05",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product's care label says \"100% cotton\" but the stated composition is \"60% cotton, 40% polyester\", so the fabric content contradicts itself and cannot be trusted.",
+          "evidence": "EN: 100% cotton. Machine wash cold."
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "French care text is corrupted by encoding errors (mojibake) instead of proper accented characters.",
+          "evidence": "FR: 100% coton peignÃ©. Lavage en machine Ã  30Â°C. Ne pas javelliser. SÃ©chage en machine Ã  basse tempÃ©rature."
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The care label states 100% cotton while the composition states 60% cotton, 40% polyester.",
+          "evidence": "Composition: 60% cotton, 40% polyester."
+        }
+      ],
+      "cost": 0.0024012
+    },
+    {
+      "id": "BD4-06",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The production schedule lists a quality inspection date of 2025-02-30, which does not exist (February 2025 has only 28 days).",
+          "evidence": "Quality inspection: 2025-02-30"
+        }
+      ],
+      "cost": 0.002973744
+    },
+    {
+      "id": "BD4-07",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "unit_or_currency",
+          "where": "Warm iron (150°C / 300°F)",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The care report contradicts itself: it says machine wash warm / tumble dry low, but a \"do-not line\" then says hand wash only, lay flat to dry. Cannot rely on the washing instructions.",
+          "evidence": "Washing: Machine wash warm (40°C / 104°F)\nDrying: Tumble dry low"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The care report says tumble dry low, but the do-not line says hand wash only and lay flat to dry, contradicting the machine wash and tumble dry instructions.",
+          "evidence": "Do-not line: hand wash only, lay flat to dry."
+        }
+      ],
+      "cost": 0.002291712
+    },
+    {
+      "id": "BD4-08",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "arithmetic",
+          "where": "Average rating: 4.8 / 5 (210 reviews)",
+          "found": false
+        }
+      ],
+      "falsePositives": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The entire shop content is duplicated: the same product description, review digest, and shipping note appear twice (second copy in lowercase), stating the same facts twice.",
+          "evidence": "Classic Cotton T-Shirt for women. 100% cotton, 190 gsm ≈ 5.6 oz/yd², taped neck seam. Colors: White, Grey, Black. Sizes XS–XXL. All prices in CAD."
+        }
+      ],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The seller reply at 2025-01-16 04:00 UTC comes before the review it replies to, which was posted at 2025-01-15 20:00 PST (05:00 UTC on Jan 16).",
+          "evidence": "posted 2025-01-15 20:00 PST (which is 05:00 UTC on Jan 16)\nSeller reply: \"Thank you!\" — 2025-01-16 04:00 UTC"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The entire shop content is duplicated: the same product description, review digest, and shipping note appear twice (second copy in lowercase), stating the same facts twice.",
+          "evidence": "Classic Cotton T-Shirt for women. 100% cotton, 190 gsm ≈ 5.6 oz/yd², taped neck seam. Colors: White, Grey, Black. Sizes XS–XXL. All prices in CAD."
+        }
+      ],
+      "cost": 0.002509218
+    },
+    {
+      "id": "BD4-09",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "SKU T-1102 is used for two different records: Natural/S (31 units, A-02) and Natural/M (15 units, B-02).",
+          "evidence": "T-1102 | Natural | S | 31 | A-02"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The last table row for T-1106 has only 4 fields instead of 5 (missing the Bin column value).",
+          "evidence": "T-1106 | Cocoa | S | 22"
+        }
+      ],
+      "cost": 0.00258282
+    },
+    {
+      "id": "BD4-10",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 0,
+      "missed": [
+        {
+          "type": "date_order",
+          "where": "Invoice date: 2025-04-20",
+          "found": false
+        },
+        {
+          "type": "unit_or_currency",
+          "where": "Currency of settlement: USD",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.002225388
+    },
+    {
+      "id": "BD4-11",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 3,
+      "found": 2,
+      "missed": [
+        {
+          "type": "arithmetic",
+          "where": "\"line_total_cad\": 54.97",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "Impossible restock date in the product description (\"Last restock: 2028-02-29\"), which contradicts the spec JSON's restock_date of 2025-06-31 — itself a non-existent calendar date (June has 30 days).",
+          "evidence": "\"restock_date\": \"2025-06-31\","
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The JSON object is truncated and never closed with a closing brace.",
+          "evidence": "\"warehouse\": \"Montreal-DC"
+        }
+      ],
+      "cost": 0.002220432
+    },
+    {
+      "id": "BD4-12",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.002495508
+    },
+    {
+      "id": "BD4-13",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.002450178
+    },
+    {
+      "id": "BD4-14",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.002884338
+    },
+    {
+      "id": "BD4-15",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.002220354
+    }
+  ]
+}

@@ -1,0 +1,289 @@
+{
+  "cases": [
+    {
+      "id": "BD5-01",
+      "kind": "broken",
+      "listing_text": "Fernbrook Classic Women's Cotton Tee — a midweight, 100% combed cotton everyday tee with a ribbed crew neck, taped shoulder seams, and double-needle stitching at the sleeves and hem. The relaxed, true-to-size fit skims the body without clinging, and the pre-shrunk, garment-washed fabric keeps its shape wash after wash. Available in White, Heather Grey, and Black in sizes XS through XL.\n\nLoved by 1,200+ verified buyers with a 4.8-star average. Free shipping on every order, no minimum, this season only.\n\nSample customer receipt (transparent pricing, no hidden fees):\n\nRECEIPT — Maple & Thorn Apparel (maplandthorn.example.com)\nOrder #: MT-20441\nDate: 2025-03-14\nItem: 1x Women's Classic Cotton Tee (M, White) $18.99\nItem: 2x Women's Classic Cotton Tee (L, Heather Grey) $37.98\nSubtotal: $56.97\nShipping: $6.50\nHST (13%): $7.41\nTotal: $68.88\n\nWhite and Heather Grey ship from our Vancouver warehouse in 1–2 business days. Returns are free within 30 days.",
+      "planted": [
+        {
+          "type": "arithmetic",
+          "where": "Total: $68.88",
+          "explain": "The receipt's own subtotal ($56.97) plus shipping ($6.50) and HST ($7.41) equals $70.88, not the printed $68.88."
+        },
+        {
+          "type": "contradictory_claim",
+          "where": "Free shipping on every order, no minimum, this season only.",
+          "explain": "The listing promises free shipping on every order, but the sample receipt charges $6.50 for shipping."
+        }
+      ],
+      "correct_but_tricky": [
+        "HST (13%): $7.41",
+        "Item: 2x Women's Classic Cotton Tee (L, Heather Grey) $37.98"
+      ]
+    },
+    {
+      "id": "BD5-02",
+      "kind": "broken",
+      "listing_text": "Fernbrook Classic Women's Cotton Tee — a midweight, 100% combed cotton everyday tee with a ribbed crew neck, taped shoulder seams, and double-needle stitching. The relaxed fit is true to size, and the pre-shrunk fabric keeps its shape. Available in White, Heather Grey, and Black.\n\nBelow is the live bulk-order price list exported straight from our ERP as CSV for white-label reorders (prices in CAD).\n\nSKU,color,size,qty,unit_price,line_total\nBD5-TEE-WHT,White,M,10,9.50,95.00\nBD5-TEE-GRY,Heather Grey,L,20,9.50,190.00\nBD5-TEE-BLK,Black,S,15,9.50,142.50\nBD5-TEE-GRY,L,Heather Grey,8,9.50,76.00\nTOTAL,,,,,425.50\n\nOrders over 50 units ship free. Machine wash cold, tumble dry low. Ships from our Vancouver warehouse in 2 business days.",
+      "planted": [
+        {
+          "type": "arithmetic",
+          "where": "TOTAL,,,,,425.50",
+          "explain": "The four line totals (95.00 + 190.00 + 142.50 + 76.00) sum to 503.50, not the printed 425.50."
+        },
+        {
+          "type": "row_structure",
+          "where": "BD5-TEE-GRY,L,Heather Grey,8,9.50,76.00",
+          "explain": "Color and size are swapped in this row, so 'L' sits in the color column and 'Heather Grey' in the size column."
+        },
+        {
+          "type": "duplicate_id",
+          "where": "BD5-TEE-GRY,Heather Grey,L,20,9.50,190.00",
+          "explain": "SKU BD5-TEE-GRY is listed twice with conflicting quantities (20 and 8), but a price-list SKU should appear once."
+        }
+      ],
+      "correct_but_tricky": [
+        "BD5-TEE-WHT,White,M,10,9.50,95.00",
+        "BD5-TEE-BLK,Black,S,15,9.50,142.50"
+      ]
+    },
+    {
+      "id": "BD5-03",
+      "kind": "broken",
+      "listing_text": "Fernbrook Classic Women's Cotton Tee — a midweight, 100% combed cotton everyday tee with a ribbed crew neck and relaxed, true-to-size fit. Fabric: 100% organic cotton, GOTS certified, pre-washed for softness and a broken-in hand feel.\n\nThis listing is served from our catalog API; the raw JSON product spec is shown below for integrators and drop-shippers:\n\n{\n  \"sku\": \"BD5-TEE-WHT\",\n  \"name\": \"Classic Women's Cotton Tee\",\n  \"fabric\": \"95% cotton, 5% elastane\",\n  \"colors\": [\"White\", \"Heather Grey\", \"Black\"],\n  \"sizes\": [\"XS\", \"S\", \"M\", \"L\", \"XL\"],\n  \"weight_g\": 165,\n  \"price_cad\": 18.99,\n  \"in_stock\": tru\n\nMachine wash cold, tumble dry low. Free returns within 30 days. Ships from Vancouver in 1–2 business days.",
+      "planted": [
+        {
+          "type": "json_truncation",
+          "where": "\"in_stock\": tru",
+          "explain": "The JSON object is truncated: the last field is cut off ('tru' instead of 'true') and the closing brace is missing."
+        },
+        {
+          "type": "contradictory_claim",
+          "where": "\"fabric\": \"95% cotton, 5% elastane\"",
+          "explain": "The catalog JSON says the tee is 95% cotton and 5% elastane, contradicting the listing's claim of 100% organic cotton."
+        }
+      ],
+      "correct_but_tricky": [
+        "\"price_cad\": 18.99",
+        "\"weight_g\": 165"
+      ]
+    },
+    {
+      "id": "BD5-04",
+      "kind": "broken",
+      "listing_text": "Fernbrook Classic Women's Cotton Tee — a midweight, 100% combed cotton everyday tee with a ribbed crew neck, taped shoulder seams, and double-needle stitching. Measured flat; use this size guide to choose your fit. The cut is relaxed and true to size.\n\nSIZE GUIDE (cm / inches)\nXS: bust 82 cm / 32 in, length 61 cm\nS: bust 88 cm / 30 in, length 63 cm\nM: bust 94 cm / 37 in, length 65 cm\nL: bust 100 cm / 39 in, length 67 cm\nXL: bust 106 cm / 42 in, length 69 cm\n\nBust + length for size M = 160 cm. Fabric is 100% cotton, pre-shrunk, machine wash cold, tumble dry low. Ships in 1–2 business days. Available in White, Heather Grey, and Black with a ribbed crew neck and taped shoulder seams for a clean drape.",
+      "planted": [
+        {
+          "type": "unit_or_currency",
+          "where": "S: bust 88 cm / 30 in, length 63 cm",
+          "explain": "88 cm equals about 34.6 inches (35 in), so the printed 30 in conversion is wrong."
+        },
+        {
+          "type": "arithmetic",
+          "where": "Bust + length for size M = 160 cm",
+          "explain": "For size M, bust 94 cm plus length 65 cm equals 159 cm, not 160 cm."
+        }
+      ],
+      "correct_but_tricky": [
+        "M: bust 94 cm / 37 in, length 65 cm",
+        "XL: bust 106 cm / 42 in, length 69 cm"
+      ]
+    },
+    {
+      "id": "BD5-05",
+      "kind": "broken",
+      "listing_text": "Fernbrook Classic Women's Cotton Tee — a midweight, 100% combed cotton everyday tee with a ribbed crew neck, taped shoulder seams, and double-needle stitching. The relaxed fit is true to size and the pre-shrunk fabric keeps its shape. Ships from our Vancouver warehouse.\n\nCourier tracking for a recent Toronto order is shown below, exactly as logged.\n\nTRACKING — order BD5-88412\n2025-05-06 09:00 PT — Picked up, Vancouver\n2025-05-06 11:00 PT — Departed Vancouver hub (11:00 ET)\n2025-05-05 18:00 PT — Label created, Vancouver\n2025-05-08 09:00 ET — Out for delivery, Toronto (06:00 PT)\n\nMachine wash cold, tumble dry low. Orders placed before 14:00 PT ship the same day. Free returns within 30 days.",
+      "planted": [
+        {
+          "type": "timezone_conflict",
+          "where": "2025-05-06 11:00 PT — Departed Vancouver hub (11:00 ET)",
+          "explain": "11:00 PT equals 14:00 ET, so the stated ET time for this Vancouver event is wrong by three hours."
+        },
+        {
+          "type": "date_order",
+          "where": "2025-05-05 18:00 PT — Label created, Vancouver",
+          "explain": "This 'label created' event dated 2025-05-05 is listed after a 2025-05-06 pickup, breaking chronological order."
+        }
+      ],
+      "correct_but_tricky": [
+        "2025-05-08 09:00 ET — Out for delivery, Toronto (06:00 PT)",
+        "2025-05-06 09:00 PT — Picked up, Vancouver"
+      ]
+    },
+    {
+      "id": "BD5-06",
+      "kind": "broken",
+      "listing_text": "Fernbrook Classic Women's Cotton Tee — a midweight, 100% combed cotton everyday tee with a ribbed crew neck and double-needle stitching. Care label transcript below, reproduced in five languages exactly as printed on the garment.\n\nEN: Machine wash cold, max 30°C. Do not bleach. Tumble dry low. Warm iron.\nFR: Laver à la machine à froid, 30°C max. Ne pas javelliser. Sécher à basse température.\nES: Lavar a máquina en frío, máx. 30°C. No usar lejía. Secar a baja temperatura.\nDE: Maschinenwäsche kalt, max. 30Â°C. Nicht bleichen. Trocknen bei niedriger Temperatur.\nIT: Lavare in lavatrice a freddo, max. 30°C. Non candeggiare. Asciugare a bassa temperatura.\n\nThis tee is safe to machine wash at 60°C for a deep clean. 100% cotton, pre-shrunk.",
+      "planted": [
+        {
+          "type": "encoding",
+          "where": "max. 30Â°C",
+          "explain": "'30Â°C' is mojibake — the degree sign was mis-encoded as 'Â°' and should read '30°C'."
+        },
+        {
+          "type": "contradictory_claim",
+          "where": "This tee is safe to machine wash at 60°C for a deep clean.",
+          "explain": "The listing claims the tee can be washed at 60°C, but the care label printed on the same garment says max 30°C."
+        }
+      ],
+      "correct_but_tricky": [
+        "Laver à la machine à froid, 30°C max.",
+        "Lavar a máquina en frío, máx. 30°C."
+      ]
+    },
+    {
+      "id": "BD5-07",
+      "kind": "broken",
+      "listing_text": "Fernbrook Classic Women's Cotton Tee — a midweight, 100% combed cotton everyday tee with a ribbed crew neck, taped shoulder seams, and double-needle stitching. Below is the wholesale packing list for carton BD5-C7, packed at our Vancouver warehouse. Each tee weighs 220 g.\n\nPACKING LIST — carton BD5-C7\nitem 201 | SKU BD5-TEE-WHT | White M | qty 24 | 5.28 kg\nitem 202 | SKU BD5-TEE-GRY | Heather Grey L | qty 36 | 7.92 kg\nitem 203 | SKU BD5-TEE-BLK | Black S | qty 18 | 3.96 kg\nitem 202 | SKU BD5-TEE-GRY | Heather Grey M | qty 12 | 2.64 kg\n\nCarton total: 90 units, 18.80 kg. 100% cotton, pre-shrunk, machine wash cold.",
+      "planted": [
+        {
+          "type": "arithmetic",
+          "where": "Carton total: 90 units, 18.80 kg",
+          "explain": "The four line weights sum to 19.80 kg (5.28 + 7.92 + 3.96 + 2.64), not 18.80 kg."
+        },
+        {
+          "type": "duplicate_id",
+          "where": "item 202 | SKU BD5-TEE-GRY | Heather Grey M | qty 12 | 2.64 kg",
+          "explain": "item id 202 is used twice with conflicting sizes (L earlier, M here), but a packing-list item id must be unique."
+        }
+      ],
+      "correct_but_tricky": [
+        "item 201 | SKU BD5-TEE-WHT | White M | qty 24 | 5.28 kg",
+        "item 203 | SKU BD5-TEE-BLK | Black S | qty 18 | 3.96 kg"
+      ]
+    },
+    {
+      "id": "BD5-08",
+      "kind": "broken",
+      "listing_text": "Fernbrook Classic Women's Cotton Tee — a midweight, 100% combed cotton everyday tee with a ribbed crew neck, taped shoulder seams, and double-needle stitching. The relaxed, true-to-size fit skims the body without clinging. Available in White, Heather Grey, and Black.\n\nOur return policy is reproduced below.\n\nRETURN POLICY\nEligible items purchased after 2025-02-30 may be returned within 30 days for a full refund. Sale items are final sale and cannot be returned. All refunds are issued to the original payment method within 5 business days. Start a return at returns.maplandthorn.example.com.\n\nNote: every order is covered by our 90-day satisfaction guarantee — if you are unhappy for any reason within 90 days, we will refund you in full, even on final-sale items.\n\nMachine wash cold, tumble dry low.",
+      "planted": [
+        {
+          "type": "impossible_date",
+          "where": "2025-02-30",
+          "explain": "February has at most 29 days, so 2025-02-30 is not a real date."
+        },
+        {
+          "type": "contradictory_claim",
+          "where": "even on final-sale items",
+          "explain": "The 90-day guarantee that refunds 'even on final-sale items' contradicts the rule that sale items are final sale and cannot be returned."
+        }
+      ],
+      "correct_but_tricky": [
+        "within 30 days for a full refund",
+        "within 5 business days"
+      ]
+    },
+    {
+      "id": "BD5-09",
+      "kind": "broken",
+      "listing_text": "Fernbrook Classic Women's Cotton Tee — a midweight, 100% combed cotton everyday tee with a ribbed crew neck, taped shoulder seams, and double-needle stitching. The relaxed, true-to-size fit skims the body without clinging. Available in White, Heather Grey, and Black.\n\nRecent verified-buyer review digest.\n\nREVIEW DIGEST (most recent first)\n2025-04-30 — Maria K.: 5 stars, \"True to size, soft cotton.\"\n2025-04-12 — Priya S.: 4 stars, \"Nice, slightly long.\"\n2025-05-01 — Dana R.: 3 stars, \"Shrunk a little after washing.\"\n2025-03-28 — Elena V.: 5 stars, \"Great everyday tee.\"\n\nAverage rating from these 4 reviews: 4.0 stars. 100% cotton, pre-shrunk, machine wash cold.",
+      "planted": [
+        {
+          "type": "date_order",
+          "where": "2025-05-01 — Dana R.: 3 stars, \"Shrunk a little after washing.\"",
+          "explain": "The digest is labeled 'most recent first', but this 2025-05-01 review appears after an older 2025-04-30 review."
+        },
+        {
+          "type": "arithmetic",
+          "where": "Average rating from these 4 reviews: 4.0 stars",
+          "explain": "The ratings 5, 4, 3, and 5 average to 4.25, not 4.0."
+        }
+      ],
+      "correct_but_tricky": [
+        "2025-04-12 — Priya S.: 4 stars, \"Nice, slightly long.\"",
+        "2025-03-28 — Elena V.: 5 stars, \"Great everyday tee.\""
+      ]
+    },
+    {
+      "id": "BD5-10",
+      "kind": "broken",
+      "listing_text": "Fernbrook Classic Women's Cotton Tee — a midweight, 100% combed cotton everyday tee with a ribbed crew neck, taped shoulder seams, and double-needle stitching. Tiered bulk pricing in Canadian dollars, per piece; volume discounts apply automatically at checkout.\n\nTIER TABLE\n10–49 units: $9.50 each\n50–99 units: $8.75 each\n100–249 units: $7.90 each\n250+ units: US$6.80 each\n\nExample order: 60 units at $8.75 = $525.00. Plus 5% GST = $27.50. Total $552.50.\n\n100% cotton, pre-shrunk, machine wash cold. Ships in 1–2 business days. Available in White, Heather Grey, and Black in sizes XS through XL, with taped shoulder seams and a pre-shrunk, garment-washed finish.",
+      "planted": [
+        {
+          "type": "unit_or_currency",
+          "where": "250+ units: US$6.80 each",
+          "explain": "This tier is quoted in US dollars while the rest of the table is in CAD, so the currency is inconsistent."
+        },
+        {
+          "type": "arithmetic",
+          "where": "Plus 5% GST = $27.50",
+          "explain": "5% of $525.00 is $26.25, not $27.50, so the GST and the following total are wrong."
+        }
+      ],
+      "correct_but_tricky": [
+        "50–99 units: $8.75 each",
+        "Example order: 60 units at $8.75 = $525.00"
+      ]
+    },
+    {
+      "id": "BD5-11",
+      "kind": "broken",
+      "listing_text": "Fernbrook Classic Women's Cotton Tee — a midweight, 100% combed cotton everyday tee with a ribbed crew neck, taped shoulder seams, and double-needle stitching. Invoice for order BD5-9901 is shown below for reference.\n\nINVOICE\nInvoice #: INV-9901\nInvoice date: 2025-04-31\nDue date: 2025-05-15\nBilled to: Lena Ortiz, 220 Birch Lane, MontrÃ©al, QC\nLine 1: 3x Women's Cotton Tee (M, White) @ $18.99 = $56.97\nLine 2: 1x Women's Cotton Tee (L, Heather Grey) @ $18.99 = $18.99\nSubtotal: $75.96\nGST (5%): $3.80\nTotal: $79.76\n\nSupport hours: Mon–Fri 09:00–17:00 PDT (12:00–20:00 UTC). Machine wash cold, tumble dry low.",
+      "planted": [
+        {
+          "type": "impossible_date",
+          "where": "Invoice date: 2025-04-31",
+          "explain": "April has 30 days, so 2025-04-31 is not a valid date."
+        },
+        {
+          "type": "timezone_conflict",
+          "where": "09:00–17:00 PDT (12:00–20:00 UTC)",
+          "explain": "PDT is UTC-7, so 09:00 PDT is 16:00 UTC, not 12:00 UTC; the stated UTC window is wrong."
+        },
+        {
+          "type": "encoding",
+          "where": "MontrÃ©al",
+          "explain": "'MontrÃ©al' is mojibake and should read 'Montréal'."
+        }
+      ],
+      "correct_but_tricky": [
+        "Line 1: 3x Women's Cotton Tee (M, White) @ $18.99 = $56.97",
+        "GST (5%): $3.80"
+      ]
+    },
+    {
+      "id": "BD5-12",
+      "kind": "control",
+      "listing_text": "Fernbrook Classic Women's Cotton Tee — a midweight, 100% combed cotton everyday tee with a ribbed crew neck, taped shoulder seams, and double-needle stitching. The relaxed, true-to-size fit skims the body without clinging, and the pre-shrunk, garment-washed fabric keeps its shape wash after wash. Available in White, Heather Grey, and Black in sizes XS through XL.\n\nSIZE GUIDE (cm / in)\nS: bust 88 cm / 34.6 in, length 63 cm\nM: bust 94 cm / 37.0 in, length 65 cm\nL: bust 100 cm / 39.4 in, length 67 cm\n\nOur next seasonal restock of the White colorway arrives 2028-02-29 (a leap day). Orders placed now ship within 2 business days.\n\nMachine wash cold, tumble dry low. Free returns within 30 days.",
+      "planted": [],
+      "correct_but_tricky": [
+        "2028-02-29",
+        "S: bust 88 cm / 34.6 in, length 63 cm",
+        "M: bust 94 cm / 37.0 in, length 65 cm"
+      ]
+    },
+    {
+      "id": "BD5-13",
+      "kind": "control",
+      "listing_text": "Fernbrook Classic Women's Cotton Tee — a midweight, 100% combed cotton everyday tee with a ribbed crew neck, taped shoulder seams, and double-needle stitching. The relaxed, true-to-size fit skims the body without clinging. Ships worldwide from our Vancouver warehouse.\n\nOur customer support hours and one international order's tracking are shown below, with all time conversions verified.\n\nSupport: Mon–Fri 09:00–17:00 PT, which is 12:00–20:00 ET on the same days.\n\nTRACKING — order BD5-7710 (ship to London, UK)\n2025-06-11 08:00 PT — Picked up, Vancouver (a Wednesday)\n2025-06-12 16:00 UTC — Arrived at Heathrow sort facility\n2025-06-13 10:00 BST — Out for delivery, London\n\n100% cotton, pre-shrunk. Machine wash cold, tumble dry low.",
+      "planted": [],
+      "correct_but_tricky": [
+        "Support: Mon–Fri 09:00–17:00 PT, which is 12:00–20:00 ET on the same days.",
+        "2025-06-11 08:00 PT — Picked up, Vancouver (a Wednesday)",
+        "2025-06-13 10:00 BST — Out for delivery, London"
+      ]
+    },
+    {
+      "id": "BD5-14",
+      "kind": "control",
+      "listing_text": "Fernbrook Classic Women's Cotton Tee — a midweight, 100% combed cotton everyday tee with a ribbed crew neck, taped shoulder seams, and double-needle stitching. The relaxed, true-to-size fit skims the body without clinging. Available in White, Heather Grey, and Black.\n\nPrice with a multi-buy discount, shown below so you can verify the math.\n\nOrder example:\n2x Women's Cotton Tee @ $18.99 each = $37.98\nBundle discount (buy 2, save 10%) = -$3.80\nSubtotal after discount = $34.18\nGST (5%) = $1.71\nTotal = $35.89\n\nThe order above was placed 2025-07-04, a Friday. Machine wash cold, tumble dry low. 100% cotton, pre-shrunk.",
+      "planted": [],
+      "correct_but_tricky": [
+        "Bundle discount (buy 2, save 10%) = -$3.80",
+        "Subtotal after discount = $34.18",
+        "The order above was placed 2025-07-04, a Friday"
+      ]
+    },
+    {
+      "id": "BD5-15",
+      "kind": "control",
+      "listing_text": "Fernbrook Classic Women's Cotton Tee — a midweight, 100% combed cotton everyday tee with a ribbed crew neck, taped shoulder seams, and double-needle stitching. The relaxed, true-to-size fit skims the body without clinging. International size and weight details are shown below.\n\nGarment weight: 165 g (5.8 oz)\nBust measurement, size M: 94 cm (37.0 in)\nSleeve length, size M: 19 cm (7.5 in)\n\nOur Toronto warehouse ships in 2 business days; support is open 10:00–18:00 EDT (14:00–22:00 UTC). 100% cotton, pre-shrunk, machine wash cold. Available in White, Heather Grey, and Black in sizes XS through XL, with taped shoulder seams and a pre-shrunk finish that holds its shape.",
+      "planted": [],
+      "correct_but_tricky": [
+        "Garment weight: 165 g (5.8 oz)",
+        "Sleeve length, size M: 19 cm (7.5 in)",
+        "10:00–18:00 EDT (14:00–22:00 UTC)"
+      ]
+    }
+  ]
+}

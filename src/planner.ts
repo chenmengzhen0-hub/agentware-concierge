@@ -10,6 +10,8 @@ export interface Planner {
   takeNotice?(): string | undefined;
   /** Independent second look at a flag_data_issue claim before the runner records it. */
   verifyDataIssue?(input: { issue: string; evidence: string; context: string }, signal?: AbortSignal): Promise<{ confirmed: boolean; why: string; usage?: ModelUsage }>;
+  /** Category-by-category sweep of one block of newly observed shop text (multiple answers, not one). */
+  sweepData?(input: { text: string; programChecks: string }, signal?: AbortSignal): Promise<{ categories: Record<string, "issue" | "none">; findings: Array<{ category: string; issue: string; evidence: string }>; usage?: ModelUsage }>;
 }
 
 const BUDGET = 80;

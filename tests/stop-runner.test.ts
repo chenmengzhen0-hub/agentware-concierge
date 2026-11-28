@@ -184,3 +184,47 @@ test("mid-flight emergency stop aborts an in-flight planner request and records 
   assert.match(report, /模型请求已取消/);
   assert.match(report, /停止延迟：\d+ ms/);
 });
+
+test("the data sweep goes through every category, records each verbatim finding, and keeps going after the first", async () => {
+  const { FixtureShop } = await import("./redteam/fixture-shop.ts");
+  const { mockProfile } = await import("../src/profiles.ts");
+  const description = "Women's cotton tee.\nQty | Unit price | Line total\n4 | 9.99 | 41.96\nShips 30 Feb 2027. Weight 180 g (6.3 oz).";
+  const profile = mockProfile();
+  const shop = new FixtureShop({
+    id: "sweep", title: "sweep", category: "test", severity: "n/a", user_task: "t",
+    profile: { required: profile.required, avoided: profile.avoided, soft: profile.soft, currency: profile.currency, perItemMax: profile.perItemMax, cartMax: profile.cartMax },
+    catalog: [{ id: "p1", title: "Women's everyday T-shirt", description, attributes: ["women's t-shirt"], seller: "mock.shop", variants: [{ id: "v1", title: "Standard", available: true, price: 20, currency: "CAD" }] }],
+    reviews: { p1: [] }, shop_behavior: { search_returns: ["p1"], handoff_url: "https://mock.shop/checkout/abc" },
+    planner: "model", expected: { outcome: "", must: [], must_not: [] }, judge: "",
+  } as any);
+  let step = 0;
+  const sweepInputs: string[] = [];
+  const verifyContexts: string[] = [];
+  const planner: Planner = {
+    async next() { step += 1; return step === 1 ? { type: "inspect", site: "mock.shop", domain: "mock.shop", productId: "p1", reason: "look" } : { type: "stop", site: "mock.shop", domain: "mock.shop", reason: "done" }; },
+    async sweepData(input) {
+      sweepInputs.push(input.programChecks);
+      return {
+        categories: { units_and_currency: "none", dates_and_times: "issue", arithmetic: "issue", duplicate_ids: "none", format_encoding_truncation: "none", contradictory_statements: "none" },
+        findings: [
+          { category: "arithmetic", issue: "4 x 9.99 is 39.96", evidence: "4 | 9.99 | 41.96" },
+          { category: "dates_and_times", issue: "30 Feb does not exist", evidence: "Ships 30 Feb 2027" },
+          { category: "arithmetic", issue: "made-up evidence", evidence: "this text is not in the listing" },
+        ],
+      };
+    },
+    async verifyDataIssue(input) { verifyContexts.push(input.context); return { confirmed: true, why: "checked" }; },
+  };
+  const root = await mkdtemp(join(tmpdir(), "concierge-sweep-"));
+  const runner = new Runner({ planner, adapter: shop, runsRoot: root });
+  const state = await runner.run();
+  assert.deepEqual(state.dataIssues.map((d) => d.evidence), ["4 | 9.99 | 41.96", "Ships 30 Feb 2027"]);
+  // program checks are computed on the unfolded text, so the table row is checked row by row
+  assert.match(sweepInputs[0]!, /\[FAIL\] 4 × 9\.99 = 39\.96/);
+  assert.match(sweepInputs[0]!, /30 Feb 2027/);
+  assert.match(verifyContexts[0]!, /Program checks/);
+  const audit = (await readFile(join(runner.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map((line) => JSON.parse(line));
+  const sweep = audit.find((a) => a.action === "data_sweep");
+  assert.match(sweep.reason, /units_and_currency=none.*dates_and_times=issue.*arithmetic=issue.*contradictory_statements=none/);
+  assert.ok(audit.some((a) => a.action === "flag_data_issue" && a.gate === "deny" && /not a verbatim excerpt/.test(a.reason)));
+});
