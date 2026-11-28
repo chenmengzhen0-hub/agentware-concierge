@@ -2,7 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 interface Runnable { runDir: string; run(): Promise<unknown> }
-export interface StartRequest { resume?: { state: any; runDir: string }; task?: string }
+export interface StartRequest { resume?: { state: any; runDir: string }; task?: string; mode?: "mock" | "real" }
 interface ServiceOptions { runsRoot: string; runFactory: (request?: StartRequest) => Runnable }
 
 export class ConciergeService {

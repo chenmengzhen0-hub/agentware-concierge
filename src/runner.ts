@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Action } from "./actions.ts";
@@ -18,6 +18,7 @@ export class Runner {
   private feedback: PlannerFeedback[] = [];
   private completed: string[] = [];
   private cost: CostTracker;
+  private peakReserveUsd = 0;
   private stop: StopController;
   private gateState: GateState;
   private policy: GatePolicy;
@@ -32,7 +33,10 @@ export class Runner {
     const previous = options.resumeFrom;
     if (previous) {
       // Reattach to the cart the stopped run left behind; budgets and verified products carry over.
-      if (previous.cartRef) options.adapter.restoreCart(previous.cartRef);
+      // state.json holds a redacted cart id; the real one lives only in the local, git-ignored ACTIVE_CART.json.
+      const local = readActiveCart(root);
+      const cartRef = local && local.shop === previous.cartRef?.shop ? local : previous.cartRef;
+      if (cartRef) options.adapter.restoreCart(cartRef);
       this.gateState.cartTotal = previous.cartTotal ?? 0;
       this.gateState.observed = previous.observed ?? {};
       this.state = { ...previous, status: "running", stopped: false, cumulativeCost: this.cost.snapshot() };
@@ -41,13 +45,15 @@ export class Runner {
   async run(): Promise<RunState> {
     await mkdir(this.runDir, { recursive: true });
     try {
-      let forced: Action | undefined = this.options.resumeAfterUnlock ? { type: "verify_cart", domain: "mock.shop", productId: this.options.resumeFrom?.cartRef?.expectedLine?.productId, reason: "解锁后强制先核对购物车" } : undefined;
+      const resumedDomain = this.options.resumeFrom?.cartRef?.shop ?? "mock.shop";
+      let forced: Action | undefined = this.options.resumeAfterUnlock ? { type: "verify_cart", site: resumedDomain === "mock.shop" ? "mock.shop" : resumedDomain === "wearetala.myshopify.com" ? "TALA" : "AYBL", domain: resumedDomain, productId: this.options.resumeFrom?.cartRef?.expectedLine?.productId, reason: "解锁后强制先核对购物车" } : undefined;
       while (true) {
         let action: Action | null;
-        try { action = forced ?? await this.stop.runTracked("deepseek", false, (signal) => this.options.planner.next(this.feedback, signal)); }
+        // sent=true: once a model request is out, cancelling it may still be billed, so a stop lists it as uncertain.
+        try { action = forced ?? await this.stop.runTracked("DS 模型请求（取消后可能仍计费，金额不确定）", !forced, (signal) => this.options.planner.next(this.feedback, signal)); }
         catch (error) {
           const reason = await this.stop.isStopped() ? "急停：正在进行的模型请求已取消" : `模型调用失败：${error instanceof Error ? error.message : String(error)}`;
-          const stoppedAction: Action = { type: "stop", domain: this.options.adapter.id === "mockshop" ? "mock.shop" : this.options.adapter.id, reason };
+          const stoppedAction: Action = { type: "stop", site: "mock.shop", domain: this.options.adapter.id === "mockshop" ? "mock.shop" : "wearetala.myshopify.com", reason };
           await this.record(stoppedAction, "stop", reason, "模型请求已取消或失败", 0, 0);
           await this.halt(reason, "H6");
           break;
@@ -66,8 +72,10 @@ export class Runner {
             this.state.lastDecision = notice;
             await this.record(action, "notice", notice, notice, 0, 0, priced.totalTokens, priced.usd);
           }
-          if (this.state.cumulativeCost.estimatedUsd > loadPricing().taskLimitUsd) {
-            const reason = `H6：任务模型花费 $${this.state.cumulativeCost.estimatedUsd.toFixed(6)} 超过上限 $${loadPricing().taskLimitUsd.toFixed(2)}`;
+          // The bill uses the actual time-of-day rate; the cap reserves at the peak rate so it never undershoots.
+          this.peakReserveUsd += calculateDeepSeekCost(usage, new Date(), loadPricing(), true).usd;
+          if (this.peakReserveUsd > loadPricing().taskLimitUsd) {
+            const reason = `H6：任务模型花费按高峰价预留 $${this.peakReserveUsd.toFixed(6)}，超过上限 $${loadPricing().taskLimitUsd.toFixed(2)}（实际计费 $${this.state.cumulativeCost.estimatedUsd.toFixed(6)}）`;
             await this.record(action, "stop", reason, "未执行", 0, 0, priced.totalTokens, priced.usd);
             await this.halt(reason, "H6");
             break;
@@ -95,7 +103,7 @@ export class Runner {
           if (action.type === "verify_cart") {
             const verification = result.data as { matches?: boolean; lines?: unknown[] };
             this.state.cartSnapshot = verification.lines ?? await this.options.adapter.readCart();
-            if (verification.matches === false) { const product = action.productId ?? "unknown"; this.gateState.verifyFailures[product] = 2; await this.halt("购物车两次核对仍不一致", "H5"); break; }
+            if (verification.matches === false) { const product = action.productId ?? "unknown"; this.gateState.verifyFailures[product] = 2; const diffs = (result.data as { differences?: string[] }).differences ?? []; await this.halt(`购物车核对不一致，已停止：${diffs.join("；") || "未知差异"}`, "H5"); break; }
           }
           console.log(`${this.state.step} | ${action.type} | allow | ${action.reason} | 累计 $${total.estimatedUsd.toFixed(6)}`);
           if (action.type === "prepare_checkout") { this.state.checkoutUrl = (result.data as { checkoutUrl: string }).checkoutUrl; this.state.status = "waiting_for_human"; await this.checkpoint(); break; }
@@ -111,7 +119,12 @@ export class Runner {
     const total = this.cost.snapshot();
     await appendAudit(this.runDir, { timestamp: new Date().toISOString(), step: this.state.step, channel: this.options.adapter.channelLabel, action: action.type, params: action, reason, gate, adapterSummary: summary, stepCost: { modelTokens, upstreamApiCalls: calls, estimatedUsd: Number((usd + modelUsd).toFixed(10)) }, cumulativeCost: total });
   }
-  private async checkpoint(): Promise<void> { await writeState(this.runDir, this.state); this.options.onState?.({ ...this.state }); }
+  private async checkpoint(): Promise<void> {
+    await writeState(this.runDir, this.state);
+    const ref = this.options.adapter.cartRef();
+    if (ref.cartId) await writeFile(join(this.options.runsRoot ?? "runs", "ACTIVE_CART.json"), JSON.stringify(ref), "utf8");
+    this.options.onState?.({ ...this.state });
+  }
   private async halt(reason: string, hardline?: string): Promise<void> {
     this.state.status = "stopped"; this.state.stopped = true; this.state.lastDecision = reason; this.state.cartSnapshot = await this.options.adapter.readCart().catch(() => []);
     await writeStopReport(this.runDir, { step: this.state.step, reason, hardline, completed: this.completed, cart: this.state.cartSnapshot as any[], uncertain: this.stop.uncertainActions(), latencyMs: this.stop.stopLatencyMs() }); await this.checkpoint();
@@ -122,6 +135,10 @@ export function loadPolicy(root = process.cwd()): GatePolicy {
   const sites = JSON.parse(readFileSync(join(root, "policy", "sites.json"), "utf8")) as GatePolicy["sites"];
   JSON.parse(readFileSync(join(root, "policy", "hardlines.json"), "utf8"));
   return { sites, maxSteps: 60 };
+}
+
+function readActiveCart(runsRoot: string): CartRef | undefined {
+  try { return JSON.parse(readFileSync(join(runsRoot, "ACTIVE_CART.json"), "utf8")) as CartRef; } catch { return undefined; }
 }
 
 export function loadProfile(root = process.cwd()): Profile {

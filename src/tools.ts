@@ -27,7 +27,7 @@ export function openAiTools(): OpenAiTool[] {
     delete properties.domain;
     delete properties.pageState;
     const removed = new Set(["type", "domain", "pageState"]);
-    const required = (json.required ?? []).filter((field: string) => !removed.has(field));
+    const required = [...new Set([...(json.required ?? []).filter((field: string) => !removed.has(field)), "site"])];
     return {
       type: "function",
       function: {

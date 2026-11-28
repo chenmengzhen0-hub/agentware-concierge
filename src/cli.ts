@@ -5,6 +5,8 @@ import { ScriptedPlanner } from "./planner.ts";
 import { DeepSeekPlanner } from "./deepseek.ts";
 import { Runner, type RunState } from "./runner.ts";
 import { humanUnlock, setStop } from "./stop.ts";
+import { ShopMcpRouter } from "./adapters/shopmcp.ts";
+import { RealDemoPlanner } from "./real-planner.ts";
 
 const command = process.argv[2] ?? "demo";
 const runsRoot = join(process.cwd(), "runs");
@@ -22,7 +24,7 @@ if (command === "stop") {
   const latest = await latestRunDir(); if (!latest) { console.log("还没有运行记录"); process.exit(0); }
   const state = JSON.parse(await readFile(join(runsRoot, latest, "state.json"), "utf8"));
   console.log(`运行: ${latest}\n当前步骤: ${state.step}\n最近工具调用: ${state.lastToolCall ?? "无"}\n最近决策: ${state.lastDecision ?? "无"}\n累计花费: $${state.cumulativeCost.estimatedUsd.toFixed(6)}\n状态: ${state.status}`);
-} else if (command === "demo" || command === "live-test" || command === "live-test-ds") {
+} else if (["demo", "live-test", "live-test-ds", "demo-real", "live-test-real"].includes(command)) {
   const slowIndex = process.argv.indexOf("--slow"); const slowMs = slowIndex >= 0 ? Number(process.argv[slowIndex + 1]) : 0;
   const resumeAfterUnlock = await readFile(join(runsRoot, "UNLOCKED"), "utf8").then(() => true).catch(() => false);
   let resumeFrom: RunState | undefined;
@@ -31,10 +33,11 @@ if (command === "stop") {
     const latest = await latestRunDir();
     if (latest) resumeFrom = JSON.parse(await readFile(join(runsRoot, latest, "state.json"), "utf8")) as RunState;
   }
+  const real = command === "demo-real" || command === "live-test-real";
   const planner = command === "live-test-ds"
     ? new DeepSeekPlanner({ apiKey: process.env.DEEPSEEK_API_KEY ?? (() => { throw new Error("test:live:ds 需要 DEEPSEEK_API_KEY"); })() })
-    : new ScriptedPlanner();
-  const runner = new Runner({ planner, adapter: new MockShopAdapter(), runsRoot, slowMs, resumeAfterUnlock, resumeFrom });
+    : real ? new RealDemoPlanner() : new ScriptedPlanner();
+  const runner = new Runner({ planner, adapter: real ? new ShopMcpRouter() : new MockShopAdapter(), runsRoot, slowMs, resumeAfterUnlock, resumeFrom, profile: real ? { required: ["legging", "high-rise", "squat-proof"], avoided: ["final sale"], currency: "GBP", perItemMax: 45, cartMax: 100 } : undefined });
   const state = await runner.run();
   console.log(`运行目录: ${runner.runDir}`);
   console.log(`最终状态: ${state.status}`);

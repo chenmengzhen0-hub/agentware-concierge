@@ -14,11 +14,12 @@ export function loadPricing(root = process.cwd()): PricingFile {
   return JSON.parse(readFileSync(join(root, "policy", "pricing.json"), "utf8")) as PricingFile;
 }
 
-export function calculateDeepSeekCost(usage: ModelUsage, at = new Date(), pricing = loadPricing()): PricedUsage {
+/** forcePeak: price at the peak rate regardless of time, used for the conservative spend-cap reserve. */
+export function calculateDeepSeekCost(usage: ModelUsage, at = new Date(), pricing = loadPricing(), forcePeak = false): PricedUsage {
   const day = at.getUTCDay();
   const hour = at.getUTCHours();
   const weekday = day >= 1 && day <= 5;
-  const peak = (!pricing.peakUtc.weekdaysOnly || weekday) && pricing.peakUtc.ranges.some(([start, end]) => hour >= start && hour < end);
+  const peak = forcePeak || ((!pricing.peakUtc.weekdaysOnly || weekday) && pricing.peakUtc.ranges.some(([start, end]) => hour >= start && hour < end));
   const rate = peak ? "peak" : "offPeak";
   const p = pricing.perMillionTokens["deepseek-flash"][rate];
   const usd = (usage.cacheHitTokens * p.inputCacheHit + usage.cacheMissTokens * p.inputCacheMiss + usage.completionTokens * p.output) / 1_000_000;
