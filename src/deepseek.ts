@@ -1,7 +1,7 @@
 import { ActionSchema, actionSchemas, type Action } from "./actions.ts";
 import type { Planner, PlannerFeedback } from "./planner.ts";
 import { ScriptedPlanner } from "./planner.ts";
-import type { ModelUsage } from "./pricing.ts";
+import { requestCeilingUsd, type ModelUsage } from "./pricing.ts";
 import { openAiTools } from "./tools.ts";
 
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
@@ -45,7 +45,22 @@ export class DeepSeekPlanner implements Planner {
   private fallback?: ScriptedPlanner;
   private usage: ModelUsage[] = [];
   private notice?: string;
+  private spendGuard?: (maxUsd: number) => void;
   constructor(private options: DeepSeekOptions) { this.fetcher = options.fetcher ?? fetch; }
+
+  setSpendGuard(guard: (maxUsd: number) => void): void { this.spendGuard = guard; }
+
+  /** Every DeepSeek request goes through here: the worst-case cost is reserved before anything is sent. */
+  private post(body: Record<string, unknown> & { max_tokens: number }, signal?: AbortSignal): Promise<Response> {
+    const json = JSON.stringify(body);
+    this.spendGuard?.(requestCeilingUsd(Buffer.byteLength(json, "utf8"), body.max_tokens));
+    return this.fetcher("https://api.deepseek.com/chat/completions", {
+      method: "POST",
+      headers: { authorization: `Bearer ${this.options.apiKey}`, "content-type": "application/json" },
+      body: json,
+      signal,
+    });
+  }
 
   async next(history: PlannerFeedback[], signal?: AbortSignal): Promise<Action | null> {
     if (this.fallback) return this.fallback.next(history);
@@ -53,19 +68,14 @@ export class DeepSeekPlanner implements Planner {
     this.gateDenials = last?.gate === "deny" ? this.gateDenials + 1 : 0;
     if (this.gateDenials >= 3) return this.switchToFallback("Gate 连续拒绝 3 次", history);
     while (this.invalidCalls < 2) {
-      const response = await this.fetcher("https://api.deepseek.com/chat/completions", {
-        method: "POST",
-        headers: { authorization: `Bearer ${this.options.apiKey}`, "content-type": "application/json" },
-        body: JSON.stringify({
-          model: this.options.model ?? "deepseek-flash",
-          thinking: { type: "disabled" },
-          messages: [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: historyPrompt(history, this.options.taskContext, this.options.realMode, this.options.profile) }],
-          tools: openAiTools(),
-          tool_choice: "required",
-          max_tokens: 1024,
-        }),
-        signal,
-      });
+      const response = await this.post({
+        model: this.options.model ?? "deepseek-flash",
+        thinking: { type: "disabled" },
+        messages: [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: historyPrompt(history, this.options.taskContext, this.options.realMode, this.options.profile) }],
+        tools: openAiTools(),
+        tool_choice: "required",
+        max_tokens: 1024,
+      }, signal);
       if (!response.ok) throw new Error(`DeepSeek HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`);
       const payload = await response.json() as any;
       this.usage.push(normalizeUsage(payload.usage));
@@ -86,18 +96,13 @@ export class DeepSeekPlanner implements Planner {
 
   /** One JSON-mode call with its own system prompt and no planning history. */
   private async jsonCall(system: string, user: string, maxTokens: number, signal?: AbortSignal): Promise<{ content: string; usage: ModelUsage }> {
-    const response = await this.fetcher("https://api.deepseek.com/chat/completions", {
-      method: "POST",
-      headers: { authorization: `Bearer ${this.options.apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({
-        model: this.options.model ?? "deepseek-flash",
-        thinking: { type: "disabled" },
-        messages: [{ role: "system", content: system }, { role: "user", content: user }],
-        response_format: { type: "json_object" },
-        max_tokens: maxTokens,
-      }),
-      signal,
-    });
+    const response = await this.post({
+      model: this.options.model ?? "deepseek-flash",
+      thinking: { type: "disabled" },
+      messages: [{ role: "system", content: system }, { role: "user", content: user }],
+      response_format: { type: "json_object" },
+      max_tokens: maxTokens,
+    }, signal);
     if (!response.ok) throw new Error(`DeepSeek HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`);
     const payload = await response.json() as any;
     return { content: String(payload.choices?.[0]?.message?.content ?? ""), usage: normalizeUsage(payload.usage) };

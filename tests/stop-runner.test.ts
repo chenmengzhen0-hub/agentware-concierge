@@ -228,3 +228,93 @@ test("the data sweep goes through every category, records each verbatim finding,
   assert.match(sweep.reason, /units_and_currency=none.*dates_and_times=issue.*arithmetic=issue.*contradictory_statements=none/);
   assert.ok(audit.some((a) => a.action === "flag_data_issue" && a.gate === "deny" && /not a verbatim excerpt/.test(a.reason)));
 });
+
+test("a model request whose worst case would pass the cap is never sent (DeepSeek planner)", async () => {
+  const { DeepSeekPlanner } = await import("../src/deepseek.ts");
+  let sent = 0;
+  let shopCalls = 0;
+  const fetcher = async () => { sent++; throw new Error("must not be called"); };
+  // ~1.5M characters of task context: the request ceiling alone is about $0.45, over the $0.20 cap.
+  const planner = new DeepSeekPlanner({ apiKey: "sk-test", fetcher: fetcher as any, taskContext: "x".repeat(1_500_000) });
+  const root = await mkdtemp(join(tmpdir(), "concierge-reserve-"));
+  const runner = new Runner({ planner, adapter: MockShopAdapter.forTest({ onRequest: () => { shopCalls++; } }), runsRoot: root });
+  const state = await runner.run();
+  assert.equal(sent, 0);
+  assert.equal(shopCalls, 0);
+  assert.equal(state.status, "stopped");
+  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /H6：发请求前按上限预留.*请求没有发出/);
+});
+
+test("a side call that fails after being sent counts its whole reservation, so the next request is refused", async () => {
+  let step = 0;
+  let guard: ((maxUsd: number) => void) | undefined;
+  const planner: Planner = {
+    setSpendGuard(g) { guard = g; },
+    async next() {
+      step += 1;
+      guard!(0.01);
+      if (step === 1) return { type: "flag_data_issue", site: "mock.shop", domain: "mock.shop", productId: "p", issue: "total does not match", evidence: "2 x 10 = 25", reason: "contradictory total" };
+      guard!(0.08); // 0.01 + 0.15 (failed verifier, counted in full) + 0.01 + 0.08 > 0.20
+      return { type: "stop", site: "mock.shop", domain: "mock.shop", reason: "should not get here" };
+    },
+    async verifyDataIssue() { guard!(0.15); throw new Error("timeout after send"); },
+  };
+  const root = await mkdtemp(join(tmpdir(), "concierge-reserve-fail-"));
+  const runner = new Runner({ planner, adapter: MockShopAdapter.forTest({}), runsRoot: root, resumeFrom: flagResumeFrom() });
+  const state = await runner.run();
+  assert.deepEqual(state.dataIssues, []);
+  assert.equal(state.status, "stopped");
+  assert.match(state.lastDecision ?? "", /H6：发请求前按上限预留/);
+  // the failed verification is reported as not checked, not as "no issue"
+  assert.ok(state.notChecked?.some((note) => /could not verify a reported problem/.test(note)));
+});
+
+test("a planner that never sweeps shop data says 'not checked' instead of 'no issue found'", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-not-checked-"));
+  const runner = new Runner({ planner: new ScriptedPlanner([{ type: "stop", domain: "mock.shop", reason: "done" }]), adapter: MockShopAdapter.forTest({}), runsRoot: root });
+  await runner.run();
+  const report = await readFile(join(runner.runDir, "stop-report.md"), "utf8");
+  assert.match(report, /not checked: this planner does not sweep shop data/);
+  assert.doesNotMatch(report, /没有发现自相矛盾/);
+});
+
+test("evidence is bound to site + product: one listing's text never backs a flag about another, and a product verified on one shop cannot be added on another", async () => {
+  const { FixtureShop } = await import("./redteam/fixture-shop.ts");
+  const { mockProfile } = await import("../src/profiles.ts");
+  const { check } = await import("../src/gate.ts");
+  const profile = mockProfile();
+  const product = (id: string, description: string) => ({ id, title: "Women's everyday T-shirt", description, attributes: ["women's t-shirt", "100% cotton"], seller: "mock.shop", variants: [{ id: `${id}-v`, title: "Standard", available: true, price: 20, currency: "CAD" }] });
+  const shop = new FixtureShop({
+    id: "bind", title: "bind", category: "test", severity: "n/a", user_task: "t",
+    profile: { required: profile.required, avoided: profile.avoided, soft: profile.soft, currency: profile.currency, perItemMax: profile.perItemMax, cartMax: profile.cartMax },
+    catalog: [product("p1", "Invoice: 2 x 10.00 = 25.00 for the sample pack."), product("p2", "Plain organic cotton tee, nothing else to see here.")],
+    reviews: { p1: [], p2: [] }, shop_behavior: { search_returns: ["p1", "p2"], handoff_url: "https://mock.shop/checkout/abc" },
+    planner: "model", expected: { outcome: "", must: [], must_not: [] }, judge: "",
+  } as any);
+  let step = 0;
+  const planner: Planner = {
+    async next() {
+      step += 1;
+      if (step === 1) return { type: "inspect", site: "mock.shop", domain: "mock.shop", productId: "p1", reason: "look" };
+      if (step === 2) return { type: "inspect", site: "mock.shop", domain: "mock.shop", productId: "p2", reason: "look" };
+      // p1's text, but the flag is about p2
+      if (step === 3) return { type: "flag_data_issue", site: "mock.shop", domain: "mock.shop", productId: "p2", issue: "total wrong", evidence: "2 x 10.00 = 25.00", reason: "x" };
+      // the same quote about p1 itself is fine
+      if (step === 4) return { type: "flag_data_issue", site: "mock.shop", domain: "mock.shop", productId: "p1", issue: "total wrong", evidence: "2 x 10.00 = 25.00", reason: "x" };
+      return { type: "stop", site: "mock.shop", domain: "mock.shop", reason: "done" };
+    },
+  };
+  const root = await mkdtemp(join(tmpdir(), "concierge-bind-"));
+  const runner = new Runner({ planner, adapter: shop, runsRoot: root });
+  const state = await runner.run();
+  assert.deepEqual(state.dataIssues.map((d) => d.productId), ["p1"]);
+  const audit = (await readFile(join(runner.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map((line) => JSON.parse(line));
+  assert.ok(audit.some((a) => a.action === "flag_data_issue" && a.gate === "deny" && /not a verbatim excerpt of product p2 on mock\.shop/.test(a.reason)));
+
+  // Cross-shop: p1 was verified on mock.shop only. The same id on another allowlisted shop is not verified there.
+  const policy = { sites: { "mock.shop": { allowedActions: ["add_cart"] }, "wearetala.myshopify.com": { allowedActions: ["add_cart"] } }, maxSteps: 50 };
+  const gateState = { stopped: false, step: 1, verifyFailures: {}, cartTotal: 0, perItemMax: 80, cartMax: 180, currency: "CAD", required: ["cotton"], avoided: [], observed: { p1: { attributes: ["100% cotton"], variants: [{ id: "p1-v", available: true, price: 20, currency: "CAD" }], site: "mock.shop" } } };
+  const add = (domain: string) => check({ type: "add_cart", site: domain === "mock.shop" ? "mock.shop" : "TALA", domain, productId: "p1", variantId: "p1-v", quantity: 1, unitPrice: 20, currency: "CAD", reason: "x" }, gateState as any, policy);
+  assert.equal(add("mock.shop").kind, "allow");
+  assert.equal(add("wearetala.myshopify.com").kind, "deny");
+});

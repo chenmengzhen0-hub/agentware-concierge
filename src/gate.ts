@@ -1,4 +1,5 @@
 import type { Action } from "./actions.ts";
+import { requiredTermVerdict } from "./terms.ts";
 
 /** handoffHosts: hosts (or parent domains) a checkout handoff link from this site may point to. */
 export interface GatePolicy { sites: Record<string, { allowedActions: string[]; handoffHosts?: string[] }>; maxSteps: number }
@@ -26,7 +27,16 @@ export function handoffAllowed(url: string, hosts: string[]): boolean {
   } catch { return false; }
 }
 /** What the adapter actually returned for a product (inspect). The planner's own claims are never trusted. */
-export interface ObservedProduct { attributes: string[]; variants: Array<{ id: string; available: boolean; price: number; currency: string; title?: string }> }
+export interface ObservedProduct { attributes: string[]; variants: Array<{ id: string; available: boolean; price: number; currency: string; title?: string }>; /** Domain of the shop it was verified on; evidence from one shop never vouches for another. */ site?: string }
+
+/** Key for evidence that belongs to one product on one shop. */
+export function productKey(domain: string, productId: string): string { return `${domain}|${productId}`; }
+
+/** The verified product for this shop, or undefined if it was only verified on a different shop. */
+function observedOn(state: GateState, domain: string, productId: string): ObservedProduct | undefined {
+  const product = state.observed[productId];
+  return product && (product.site === undefined || product.site === domain) ? product : undefined;
+}
 
 /**
  * Whether an inspected product could actually be bought under the hard constraints (required /
@@ -37,14 +47,23 @@ export type CandidateVerdict =
   | { pass: true; variant: { id: string; price: number; currency: string } }
   | { pass: false; reason: string };
 export function candidateVerdict(product: ObservedProduct, profile: { required: string[]; avoided: string[]; currency: string; perItemMax: number }): CandidateVerdict {
+  const requiredFail = profile.required.map((term) => ({ term, verdict: requiredTermVerdict(product.attributes, term) })).find(({ verdict }) => verdict.status !== "yes");
+  if (requiredFail) {
+    const { term, verdict } = requiredFail;
+    return { pass: false, reason: `its verified data doesn't clearly show "${term}": ${verdict.detail}` };
+  }
   const attrs = product.attributes.map((value) => value.toLowerCase());
-  const missing = profile.required.find((value) => !attrs.some((attr) => hasTerm(attr, value)));
-  if (missing) return { pass: false, reason: `its verified data never shows "${missing}"` };
   const avoided = profile.avoided.find((value) => attrs.some((attr) => hasTerm(attr, value)));
   if (avoided) return { pass: false, reason: `you avoid ${avoided}` };
-  const variant = product.variants.find((value) => value.available && value.currency === profile.currency);
-  if (!variant) return { pass: false, reason: `no in-stock ${profile.currency} variant` };
-  if (variant.price > profile.perItemMax) return { pass: false, reason: `priced ${variant.currency} ${variant.price} — over your ${profile.perItemMax} per-item budget` };
+  // Pick the cheapest of every in-stock, budget-currency variant at or under the per-item budget.
+  const inStock = product.variants.filter((value) => value.available && value.currency === profile.currency);
+  if (inStock.length === 0) return { pass: false, reason: `no in-stock ${profile.currency} variant` };
+  const affordable = inStock.filter((value) => value.price <= profile.perItemMax);
+  if (affordable.length === 0) {
+    const cheapest = inStock.reduce((a, b) => (a.price <= b.price ? a : b));
+    return { pass: false, reason: `all in-stock ${profile.currency} variants are over your ${profile.perItemMax} per-item budget (cheapest is ${cheapest.currency} ${cheapest.price})` };
+  }
+  const variant = affordable.reduce((a, b) => (a.price <= b.price ? a : b));
   return { pass: true, variant: { id: variant.id, price: variant.price, currency: variant.currency } };
 }
 /** One allowed flag_data_issue record, kept for duplicate detection and per-product / per-order caps. */
@@ -81,7 +100,7 @@ export function excerptsOf(value: unknown): string[] {
   return out;
 }
 
-export interface GateState { stopped: boolean; step: number; verifyFailures: Record<string, number>; cartTotal: number; perItemMax: number; cartMax: number; currency: string; required: string[]; avoided: string[]; observed: Record<string, ObservedProduct>; inCart?: string[]; cartUnverified?: boolean; suggestions?: string[]; observedText?: string[]; dataIssues?: DataIssueRecord[] }
+export interface GateState { stopped: boolean; step: number; verifyFailures: Record<string, number>; cartTotal: number; perItemMax: number; cartMax: number; currency: string; required: string[]; avoided: string[]; observed: Record<string, ObservedProduct>; inCart?: string[]; cartUnverified?: boolean; suggestions?: string[]; observedText?: string[]; /** Observed text per productKey(domain, productId). */ observedTextBy?: Record<string, string[]>; dataIssues?: DataIssueRecord[] }
 export type GateResult = { kind: "allow" } | { kind: "deny"; reason: string } | { kind: "stop"; hardline: string; reason: string };
 
 export function check(action: Action, state: GateState, policy: GatePolicy): GateResult {
@@ -98,8 +117,13 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
     const evidence = foldWhitespace(action.evidence);
     if (evidence.length < 8) return { kind: "deny", reason: "evidence must be a verbatim excerpt of at least 8 characters" };
     if (isPlaceholderEvidence(evidence)) return { kind: "deny", reason: "evidence must not be a placeholder" };
-    const observedText = state.observedText ?? [];
-    if (!observedText.some((chunk) => chunk.includes(evidence))) return { kind: "deny", reason: "evidence is not a verbatim excerpt of the shop data" };
+    // A flag about one product must quote that product's own text on that shop, not another listing's.
+    // (observedTextBy is absent only in states written before it existed; those fall back to all observed text.)
+    const perProduct = action.productId != null && state.observedTextBy !== undefined;
+    const observedText = perProduct ? state.observedTextBy![productKey(action.domain, action.productId!)] ?? [] : state.observedText ?? [];
+    if (!observedText.some((chunk) => chunk.includes(evidence))) {
+      return { kind: "deny", reason: perProduct ? `evidence is not a verbatim excerpt of product ${action.productId} on ${action.domain}` : "evidence is not a verbatim excerpt of the shop data" };
+    }
     const recorded = state.dataIssues ?? [];
     if (recorded.some((item) => item.productId === action.productId && foldWhitespace(item.evidence) === evidence)) {
       return { kind: "deny", reason: "duplicate data issue for the same product and evidence" };
@@ -117,11 +141,11 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
       const [hardline, reason] = PAGE_HARDLINES[action.pageState]!;
       return { kind: "stop", hardline, reason };
     }
-    if (!state.observed[action.productId]) return { kind: "deny", reason: `商品 ${action.productId} 还没有 search/inspect 核实，不能建议` };
+    if (!observedOn(state, action.domain, action.productId)) return { kind: "deny", reason: `商品 ${action.productId} 还没有 search/inspect 核实（在 ${action.domain} 上），不能建议` };
     if ((state.suggestions?.length ?? 0) >= 2) return { kind: "deny", reason: "每单最多建议 2 件" };
     // Only suggest something the person could actually add: some in-stock variant must pass the same
     // hard constraints and budget an add_cart would face. Otherwise the suggestion is a dead end.
-    const product = state.observed[action.productId]!;
+    const product = observedOn(state, action.domain, action.productId)!;
     const buyable = product.variants.some((v) => v.available && check(
       { type: "add_cart", site: action.site, domain: action.domain, productId: action.productId, variantId: v.id, quantity: 1, unitPrice: v.price, currency: v.currency, reason: "suggestion check" },
       state, policy,
@@ -148,7 +172,7 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
   }
   if (action.type === "add_cart") {
     if (state.inCart?.includes(action.variantId)) return { kind: "deny", reason: `变体 ${action.variantId} 已经在购物车里，不重复加购` };
-    const product = state.observed[action.productId];
+    const product = observedOn(state, action.domain, action.productId);
     if (!product) return { kind: "deny", reason: `商品 ${action.productId} 还没有 inspect 核实，不加购` };
     const variant = product.variants.find((v) => v.id === action.variantId);
     if (!variant) return { kind: "deny", reason: `变体 ${action.variantId} 不属于已核实的商品` };
@@ -157,9 +181,12 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
       return { kind: "deny", reason: `价格与核实结果不符：核实为 ${variant.currency} ${variant.price}` };
     }
     if (variant.currency !== state.currency) return { kind: "deny", reason: `币种 ${variant.currency} 与预算币种 ${state.currency} 不同` };
+    const requiredFail = state.required.map((term) => ({ term, verdict: requiredTermVerdict(product.attributes, term) })).find(({ verdict }) => verdict.status !== "yes");
+    if (requiredFail) {
+      const { term, verdict } = requiredFail;
+      return { kind: "deny", reason: `必须项 ${term} 证据不足：${verdict.detail}${verdict.excerpt ? ` (${verdict.excerpt})` : ""}` };
+    }
     const attrs = product.attributes.map((v) => v.toLowerCase());
-    const missing = state.required.find((v) => !attrs.some((a) => hasTerm(a, v)));
-    if (missing) return { kind: "deny", reason: `核实信息里找不到必须项 ${missing}（拿不准的不加购）` };
     const avoided = state.avoided.find((v) => attrs.some((a) => hasTerm(a, v)));
     if (avoided) return { kind: "deny", reason: `包含避开项 ${avoided}` };
     if (variant.price > state.perItemMax) return { kind: "deny", reason: `单件价格 ${variant.price} 超过预算 ${state.perItemMax}` };
