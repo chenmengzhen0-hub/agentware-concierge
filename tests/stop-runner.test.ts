@@ -7,6 +7,7 @@ import { StopController } from "../src/stop.ts";
 import { Runner } from "../src/runner.ts";
 import { ScriptedPlanner } from "../src/planner.ts";
 import { MockShopAdapter } from "../src/adapters/mockshop.ts";
+import type { Planner } from "../src/planner.ts";
 
 test("mid-flight stop aborts a hanging fetch and records an uncertain sent mutation", async () => {
   const root = await mkdtemp(join(tmpdir(), "concierge-stop-"));
@@ -62,4 +63,34 @@ test("planner stop action produces a stopped state and report", async () => {
   const runner = new Runner({ planner: new ScriptedPlanner([{ type: "stop", domain: "mock.shop", reason: "没有候选" }]), adapter: MockShopAdapter.forTest({}), runsRoot: root });
   assert.equal((await runner.run()).status, "stopped");
   assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /没有候选/);
+});
+
+test("model spend above the task limit stops on H6 before executing its action", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-budget-"));
+  let executed = false;
+  const planner: Planner = {
+    async next() { return { type: "search", domain: "mock.shop", query: "shirt", reason: "test" }; },
+    takeUsage() { return { promptTokens: 2_000_000, cacheHitTokens: 0, cacheMissTokens: 2_000_000, completionTokens: 0 }; },
+  };
+  const adapter = MockShopAdapter.forTest({ onRequest: () => { executed = true; } });
+  const runner = new Runner({ planner, adapter, runsRoot: root });
+  const state = await runner.run();
+  assert.equal(state.status, "stopped");
+  assert.equal(executed, false);
+  assert.ok(state.cumulativeCost.modelTokens >= 2_000_000);
+  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /H6/);
+});
+
+test("mid-flight emergency stop aborts an in-flight planner request and records latency", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-planner-abort-"));
+  const planner: Planner = { async next(_history, signal) { await new Promise<void>((_resolve, reject) => signal?.addEventListener("abort", () => reject(signal.reason), { once: true })); return null; } };
+  const runner = new Runner({ planner, adapter: MockShopAdapter.forTest({}), runsRoot: root });
+  const running = runner.run();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await writeFile(join(root, "STOP"), String(Date.now()), "utf8");
+  const state = await running;
+  assert.equal(state.status, "stopped");
+  const report = await readFile(join(runner.runDir, "stop-report.md"), "utf8");
+  assert.match(report, /模型请求已取消/);
+  assert.match(report, /停止延迟：\d+ ms/);
 });

@@ -1,0 +1,17 @@
+{
+  "source": "https://api-docs.deepseek.com/quick_start/pricing",
+  "readAt": "2026-11-28",
+  "currency": "USD",
+  "perMillionTokens": {
+    "deepseek-flash": {
+      "offPeak": { "inputCacheHit": 0.003, "inputCacheMiss": 0.15, "output": 0.6 },
+      "peak": { "inputCacheHit": 0.006, "inputCacheMiss": 0.3, "output": 1.2 }
+    }
+  },
+  "peakUtc": {
+    "weekdaysOnly": true,
+    "ranges": [[1, 4], [6, 10]],
+    "note": "Chinese public holidays are off-peak; this local calculator conservatively uses peak weekday rates because it has no holiday calendar."
+  },
+  "taskLimitUsd": 0.2
+}

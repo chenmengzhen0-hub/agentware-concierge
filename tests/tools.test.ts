@@ -1,0 +1,26 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { actionSchemas } from "../src/actions.ts";
+import { exportOpenAiTools, openAiTools } from "../src/tools.ts";
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+test("OpenAI tools are generated from every action schema without runner-owned fields", () => {
+  const tools = openAiTools();
+  assert.deepEqual(tools.map((tool) => tool.function.name), Object.keys(actionSchemas));
+  for (const tool of tools) {
+    const properties = tool.function.parameters.properties as Record<string, unknown>;
+    assert.equal("domain" in properties, false);
+    assert.equal("pageState" in properties, false);
+    assert.equal("reason" in properties, true);
+    assert.equal(properties.type, undefined);
+  }
+});
+
+test("tools export writes the generated OpenAI catalog to disk", async () => {
+  const path = join(await mkdtemp(join(tmpdir(), "tools-export-")), "tools.openai.json");
+  await exportOpenAiTools(path);
+  const written = JSON.parse(await readFile(path, "utf8"));
+  assert.deepEqual(written, openAiTools());
+});
