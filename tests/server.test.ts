@@ -17,6 +17,20 @@ test("service rejects a second concurrent run", async () => {
   await service.waitForIdle();
 });
 
+test("service starts a follow-up round with the added request and previous conclusion in model context", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-follow-up-"));
+  let received: any;
+  const service = new ConciergeService({ runsRoot: root, runFactory: (request) => { received = request; return { runDir: join(root, "round-2"), run: async () => ({ status: "complete" }) }; } });
+  const previous = { taskContext: "Find long sports socks", finalSummary: "Chose the blue pair because it was cotton; size M was unavailable", profile: { avoided: ["wool"] }, cartSnapshot: [{ productId: "old" }] };
+  const runDir = join(root, "round-1");
+  assert.equal((await service.startFollowUp(previous, "a lighter colour", runDir)).accepted, true);
+  assert.equal(received.taskContext, "Find long sports socks\nAdditional request: a lighter colour");
+  assert.match(received.roundSummary, /Chose the blue pair.*size M was unavailable/);
+  assert.deepEqual(received.profile, previous.profile);
+  assert.deepEqual(received.resume, { state: previous, runDir });
+  await service.waitForIdle();
+});
+
 test("English stop reports are parsed for the console", () => {
   const report = `# Stop report
 

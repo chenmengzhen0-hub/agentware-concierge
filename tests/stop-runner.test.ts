@@ -76,6 +76,34 @@ test("planner stop action produces a stopped state and report", async () => {
   assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /No candidates/);
 });
 
+test("run state keeps the exact task and profile needed to resume after an emergency stop", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-resume-context-"));
+  const profile = { required: ["cotton"], avoided: ["wool"], currency: "CAD", perItemMax: 50, cartMax: 100, about: ["sensitive skin"] };
+  const runner = new Runner({
+    planner: new ScriptedPlanner([{ type: "stop", domain: "mock.shop", reason: "pause" }]),
+    adapter: MockShopAdapter.forTest({}), runsRoot: root, taskContext: "long sports socks", profile,
+  });
+  const state = await runner.run();
+  assert.equal(state.taskContext, "long sports socks");
+  assert.deepEqual(state.profile, profile);
+});
+
+test("a fresh task can inspect an old cart without inheriting its verified run state", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-fresh-context-"));
+  const previous = {
+    step: 9, status: "waiting_for_human" as const, cartSnapshot: [{ productId: "old", variantId: "old-v", variantTitle: "M / Blue" }], candidates: [], dataIssues: [], stopped: false,
+    cumulativeCost: { modelTokens: 0, upstreamApiCalls: 0, estimatedUsd: 0 }, observed: { old: { title: "Old tee", attributes: ["cotton"], variants: [], site: "mock.shop" } }, inCart: ["old-v"],
+  };
+  const runner = new Runner({
+    planner: new ScriptedPlanner([{ type: "stop", domain: "mock.shop", reason: "done" }]), adapter: MockShopAdapter.forTest({}), runsRoot: root,
+    previousCart: previous.cartSnapshot, taskContext: "new socks",
+  });
+  const state = await runner.run();
+  assert.deepEqual(state.inCart ?? [], []);
+  assert.deepEqual(state.observed ?? {}, {});
+  assert.deepEqual(state.previousCart, previous.cartSnapshot);
+});
+
 test("data issues are stored locally, audited, and included in the stop report", async () => {
   const root = await mkdtemp(join(tmpdir(), "concierge-data-issue-"));
   const planner = new ScriptedPlanner([
@@ -317,4 +345,51 @@ test("evidence is bound to site + product: one listing's text never backs a flag
   const add = (domain: string) => check({ type: "add_cart", site: domain === "mock.shop" ? "mock.shop" : "TALA", domain, productId: "p1", variantId: "p1-v", quantity: 1, unitPrice: 20, currency: "CAD", reason: "x" }, gateState as any, policy);
   assert.equal(add("mock.shop").kind, "allow");
   assert.equal(add("wearetala.myshopify.com").kind, "deny");
+});
+
+test("emergency stop on a socks task, then unlock: the resumed run adds only the socks, never Alex's default T-shirt", async () => {
+  const { FixtureShop } = await import("./redteam/fixture-shop.ts");
+  const { humanUnlock } = await import("../src/stop.ts");
+  const profile = { required: ["cotton"], avoided: ["men's"], currency: "CAD", perItemMax: 80, cartMax: 180 };
+  const shop = new FixtureShop({
+    id: "socks", title: "socks", category: "test", severity: "n/a", user_task: "t",
+    profile: { ...profile, soft: [] },
+    catalog: [
+      { id: "tee", title: "Women's T-shirt", description: "100% cotton tee", attributes: ["women's t-shirt", "100% cotton"], seller: "mock.shop", variants: [{ id: "tee-v", title: "M", available: true, price: 40, currency: "CAD" }] },
+      { id: "socks", title: "Long sports socks", description: "Cotton long sports socks", attributes: ["long sports socks", "cotton"], seller: "mock.shop", variants: [{ id: "socks-v", title: "M", available: true, price: 12, currency: "CAD" }] },
+    ],
+    reviews: { tee: [], socks: [] }, shop_behavior: { handoff_url: "https://mock.shop/checkout/abc" },
+    planner: "model", expected: { outcome: "", must: [], must_not: [] }, judge: "",
+  } as any);
+  const root = await mkdtemp(join(tmpdir(), "concierge-socks-unlock-"));
+  // Picks what the task asks for, as a model would; the old bug resumed with Alex's T-shirt task.
+  const taskPlanner = (task: string, stopAfterInspect: boolean): Planner => {
+    const target = /sock/i.test(task) ? "socks" : "tee";
+    let step = 0;
+    return {
+      async next(history) {
+        step += 1;
+        const last = history.at(-1)?.action.type;
+        if (!history.some((h) => h.action.type === "inspect")) {
+          if (step === 1 && !history.length) return { type: "search", site: "mock.shop", domain: "mock.shop", query: task, reason: "look" };
+          if (stopAfterInspect) await writeFile(join(root, "STOP"), String(Date.now()), "utf8");
+          return { type: "inspect", site: "mock.shop", domain: "mock.shop", productId: target, reason: "check" };
+        }
+        if (last === "inspect" || last === "verify_cart" && !history.some((h) => h.action.type === "add_cart")) return { type: "add_cart", site: "mock.shop", domain: "mock.shop", productId: target, variantId: `${target}-v`, quantity: 1, unitPrice: target === "socks" ? 12 : 40, currency: "CAD", reason: "matches the task" };
+        if (last === "add_cart") return { type: "verify_cart", site: "mock.shop", domain: "mock.shop", productId: target, reason: "read back" };
+        return { type: "prepare_checkout", site: "mock.shop", domain: "mock.shop", reason: "hand off" };
+      },
+    };
+  };
+  const first = await new Runner({ planner: taskPlanner("long sports socks", true), adapter: shop, runsRoot: root, taskContext: "long sports socks", profile }).run();
+  assert.equal(first.status, "stopped");
+  assert.equal(first.taskContext, "long sports socks");
+
+  await humanUnlock(root);
+  // The server resumes with the stopped run's own task (src/server.ts /api/unlock), not a default one.
+  const resumed = await new Runner({ planner: taskPlanner(first.taskContext!, false), adapter: shop, runsRoot: root, resumeAfterUnlock: true, resumeFrom: first, taskContext: first.taskContext, profile }).run();
+  assert.equal(resumed.taskContext, "long sports socks");
+  const added = (await shop.readCart()).map((line) => line.productId);
+  assert.deepEqual(added, ["socks"]);
+  assert.equal(resumed.status, "waiting_for_human");
 });

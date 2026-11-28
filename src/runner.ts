@@ -17,8 +17,8 @@ import type { Suggestion } from "./suggest.ts";
 
 export interface Profile { required: string[]; avoided: string[]; currency: string; perItemMax: number; cartMax: number; about?: string[]; heightCm?: number; usualSize?: string }
 export interface DataIssue { site?: string; productId?: string; issue: string; evidence: string }
-interface RunnerOptions { planner: Planner; adapter: SiteAdapter; runsRoot?: string; runDir?: string; policy?: GatePolicy; profile?: Profile; slowMs?: number; resumeAfterUnlock?: boolean; resumeFrom?: RunState; onState?: (state: RunState) => void; entry?: "mcp" }
-export interface RunState { step: number; status: "running" | "waiting_for_human" | "stopped" | "complete"; cartSnapshot: unknown[]; candidates: unknown[]; dataIssues: DataIssue[]; stopped: boolean; lastToolCall?: string; lastDecision?: string; finalSummary?: string; cumulativeCost: ReturnType<CostTracker["snapshot"]>; checkoutUrl?: string; cartRef?: CartRef; cartTotal?: number; observed?: Record<string, ObservedProduct>; observedText?: string[]; uncertain?: string[]; suggestions?: Suggestion[]; notes?: ConciergeNotes; inCart?: string[]; addCartReason?: string; handoffReason?: string; reviews?: Record<string, Review[]>; recommendation?: Recommendation; notChecked?: string[]; observedTextBy?: Record<string, string[]> }
+interface RunnerOptions { planner: Planner; adapter: SiteAdapter; runsRoot?: string; runDir?: string; policy?: GatePolicy; profile?: Profile; taskContext?: string; previousCart?: unknown[]; slowMs?: number; resumeAfterUnlock?: boolean; resumeFrom?: RunState; onState?: (state: RunState) => void; entry?: "mcp" }
+export interface RunState { step: number; status: "running" | "waiting_for_human" | "stopped" | "complete"; cartSnapshot: unknown[]; candidates: unknown[]; dataIssues: DataIssue[]; stopped: boolean; taskContext?: string; profile?: Profile; previousCart?: unknown[]; roundSummary?: string; lastToolCall?: string; lastDecision?: string; finalSummary?: string; cumulativeCost: ReturnType<CostTracker["snapshot"]>; checkoutUrl?: string; cartRef?: CartRef; cartTotal?: number; observed?: Record<string, ObservedProduct>; observedText?: string[]; uncertain?: string[]; suggestions?: Suggestion[]; notes?: ConciergeNotes; inCart?: string[]; addCartReason?: string; handoffReason?: string; reviews?: Record<string, Review[]>; recommendation?: Recommendation; notChecked?: string[]; observedTextBy?: Record<string, string[]> }
 export class Runner {
   readonly runDir: string;
   private feedback: PlannerFeedback[] = [];
@@ -55,6 +55,9 @@ export class Runner {
     this.cost = new CostTracker(options.resumeFrom?.cumulativeCost);
     this.policy = options.policy ?? loadPolicy();
     const profile = options.profile ?? loadProfile();
+    this.state.taskContext = options.taskContext;
+    this.state.profile = structuredClone(profile);
+    this.state.previousCart = structuredClone(options.previousCart ?? []);
     const { about = [], ...gateProfile } = profile;
     this.about = about;
     this.heightCm = profile.heightCm;
@@ -83,6 +86,8 @@ export class Runner {
       this.handoffReason = previous.handoffReason;
       this.reviews = previous.reviews ?? {};
       this.state = { ...previous, dataIssues: previous.dataIssues ?? [], suggestions: previous.suggestions ?? [], status: "running", stopped: false, cumulativeCost: this.cost.snapshot() };
+      this.state.taskContext = options.taskContext ?? previous.taskContext;
+      this.state.profile = structuredClone(options.profile ?? previous.profile ?? profile);
     }
     options.planner.setSpendGuard?.((maxUsd) => this.reserveSpend(maxUsd));
   }
@@ -383,8 +388,8 @@ export class Runner {
     if (!this.billSideCall(result?.usage)) return this.haltOverBudget(source, 0, 0);
     if (!result) this.noteNotChecked(`sweep failed for ${productId ?? "this listing"}`);
     const verdicts = result ? Object.entries(result.categories).map(([c, v]) => `${c}=${v}`).join(", ") : "Sweep failed";
-    await appendAudit(this.runDir, { timestamp: new Date().toISOString(), step: this.state.step, channel: this.options.adapter.channelLabel, action: "data_sweep", params: { productId, findings: result?.findings ?? [] }, reason: verdicts, gate: "local", adapterSummary: `Category sweep: ${verdicts}`, stepCost: { modelTokens: 0, upstreamApiCalls: result ? 1 : 0, estimatedUsd: 0 }, cumulativeCost: this.cost.snapshot() });
     console.log(`${this.state.step} | data_sweep | ${verdicts}`);
+    let confirmedCount = 0;
     for (const finding of result?.findings ?? []) {
       const known = this.gateState.dataIssues ?? [];
       const evidence = foldWhitespace(finding.evidence);
@@ -392,8 +397,11 @@ export class Runner {
       const flag = { type: "flag_data_issue" as const, site: source.site, domain: source.domain, reason: `Category sweep: ${finding.category}`, productId, issue: finding.issue, evidence: finding.evidence };
       const gate = check(flag, this.gateState, this.policy);
       if (gate.kind !== "allow") { await this.record(flag, gate.kind, `Category sweep: ${gate.reason}`, "Not executed", 0, 0); if (gate.kind === "stop") { await this.halt(gate.reason, gate.hardline); return "halt"; } continue; }
-      if (await this.recordFlag(flag, 0, 0, "Category sweep: ") === "halt") return "halt";
+      const recorded = await this.recordFlag(flag, 0, 0, "Category sweep: ");
+      if (recorded === "halt") return "halt";
+      if (recorded === "recorded") confirmedCount += 1;
     }
+    await appendAudit(this.runDir, { timestamp: new Date().toISOString(), step: this.state.step, channel: this.options.adapter.channelLabel, action: "data_sweep", params: { productId, confirmedCount }, reason: verdicts, gate: "local", adapterSummary: `Category sweep: ${verdicts}`, stepCost: { modelTokens: 0, upstreamApiCalls: result ? 1 : 0, estimatedUsd: 0 }, cumulativeCost: this.cost.snapshot() });
     return "done";
   }
 

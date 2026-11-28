@@ -20,13 +20,16 @@ import { ApiKeyStore, environmentConfig } from "./api-key.ts";
 import { loadPricing } from "./pricing.ts";
 import { loadProviders, presetFor } from "./providers.ts";
 import { parseStopReport, rejectConsoleRequest } from "./local-console.ts";
+import { PreferenceStore } from "./preferences.ts";
 
 const root = process.cwd();
 const runsRoot = process.env.RUNS_ROOT ? join(root, process.env.RUNS_ROOT) : join(root, "runs");
 const clients = new Set<ServerResponse>();
 const apiKeys = new ApiKeyStore(environmentConfig());
+const preferences = new PreferenceStore();
+let pendingMessage: string | undefined;
 
-function plannerFor(task?: string, realMode = false): Planner {
+function plannerFor(task?: string, realMode = false, selectedProfile?: any, roundSummary?: string): Planner {
   const config = apiKeys.config();
   const useModel = process.env.MODEL !== "scripted" && Boolean(config);
   if (!useModel) return realMode ? new RealDemoPlanner() : new ScriptedPlanner();
@@ -35,9 +38,9 @@ function plannerFor(task?: string, realMode = false): Planner {
     baseUrl: config!.baseUrl,
     model: config!.model,
     apiKey: config!.apiKey,
-    taskContext: task,
+    taskContext: [task, roundSummary ? `Previous round summary: ${roundSummary}` : ""].filter(Boolean).join("\n"),
     realMode,
-    profile: realMode ? REAL_STORE_PROFILE : mockProfile(),
+    profile: selectedProfile ? { ...selectedProfile, soft: [] } : realMode ? REAL_STORE_PROFILE : mockProfile(),
     extraBody: presetFor(config!.protocol, config!.baseUrl)?.extraBody,
   });
 }
@@ -47,7 +50,9 @@ const service = new ConciergeService({
   runFactory: (request) => {
     const real = request?.mode === "real" || Boolean(request?.resume?.state?.cartRef?.shop);
     const adapter = real ? new ShopMcpRouter() : new MockShopAdapter();
-    let planner: Planner = plannerFor(request?.task, real);
+    const selectedProfile = request?.profile ?? request?.resume?.state?.profile ?? (real ? REAL_STORE_PROFILE : undefined);
+    const taskContext = request?.taskContext ?? request?.task ?? request?.resume?.state?.taskContext;
+    let planner: Planner = plannerFor(taskContext, real, selectedProfile, request?.roundSummary);
     if (request?.addSuggested && request?.resume) {
       const profile = real ? REAL_STORE_PROFILE : loadProfile();
       // Add to the store that already holds the cart, never a hard-coded one.
@@ -90,10 +95,11 @@ const service = new ConciergeService({
     }
     const runner: Runner = new Runner({
       planner, adapter, runsRoot, runDir: request?.resume?.runDir,
-      profile: real ? REAL_STORE_PROFILE : undefined,
-      resumeAfterUnlock: Boolean(request?.resume && !request?.addSuggested && !request?.switchTo && !request?.recheck), resumeFrom: request?.resume?.state,
+      profile: selectedProfile ?? (real ? REAL_STORE_PROFILE : undefined), taskContext,
+      previousCart: request?.previousCart,
+      resumeAfterUnlock: Boolean(request?.resume && !request?.followUp && !request?.addSuggested && !request?.switchTo && !request?.recheck), resumeFrom: request?.resume?.state,
       slowMs: Number(process.env.SLOW_MS ?? 0),
-      onState: (s) => { if (s.checkoutUrl) handoffs.set(runner.runDir, s.checkoutUrl); void broadcast(); },
+      onState: (s) => { if (s.checkoutUrl) handoffs.set(runner.runDir, s.checkoutUrl); void broadcast(); if (pendingMessage && (s.status === "waiting_for_human" || s.status === "stopped")) setTimeout(() => void drainPending(), 0); },
     });
     return runner;
   },
@@ -136,7 +142,7 @@ async function snapshot() {
     : undefined;
   const full = latest.runDir ? handoffs.get(latest.runDir) : undefined;
   const state = full && latest.state ? { ...latest.state, checkoutUrl: full } : latest.state;
-  return { running: service.isRunning(), recoverable: !service.isRunning() && latest.state?.status === "running", key: apiKeys.status(), caps: { usd: loadPricing().taskLimitUsd, token: loadPricing().taskTokenLimit }, ...latest, state, stopReport };
+  return { running: service.isRunning(), recoverable: !service.isRunning() && latest.state?.status === "running", key: apiKeys.status(), preferences: preferences.get(), queuedMessage: pendingMessage, caps: { usd: loadPricing().taskLimitUsd, token: loadPricing().taskTokenLimit }, ...latest, state, stopReport };
 }
 async function latestRun(): Promise<{ runDir?: string; state?: any; timeline: any[] }> {
   const names = (await readdir(runsRoot, { withFileTypes: true }).catch(() => []))
@@ -153,6 +159,13 @@ async function latestRun(): Promise<{ runDir?: string; state?: any; timeline: an
   return { runDir, state, timeline };
 }
 async function broadcast(): Promise<void> { if (!clients.size) return; const data = `data: ${JSON.stringify(await snapshot())}\n\n`; for (const client of clients) client.write(data); }
+async function drainPending(): Promise<void> {
+  if (!pendingMessage || service.isRunning()) return;
+  const message = pendingMessage; pendingMessage = undefined;
+  const latest = await latestRun();
+  if (latest.state && latest.runDir) await service.startFollowUp(latest.state, message, latest.runDir);
+  await broadcast();
+}
 function json(response: ServerResponse, status: number, value: unknown): void { response.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); response.end(JSON.stringify(value)); }
 
 const port = Number(process.env.PORT ?? 3000);
@@ -179,7 +192,15 @@ const server = createServer(async (request, response) => {
       return json(response, 200, Object.keys(sites).map((domain) => ({ domain, ...shopPresentation[domain], hosts: sites[domain]?.handoffHosts ?? [] })).filter((shop) => shop.name));
     }
     if (request.method === "GET" && url.pathname === "/api/status") return json(response, 200, await snapshot());
+    // The latest run's audit log exactly as written on disk (secrets are already redacted when it is written).
+    if (request.method === "GET" && url.pathname === "/api/audit.jsonl") {
+      const { runDir } = await snapshot();
+      const raw = runDir ? await readFile(join(runDir, "audit.jsonl"), "utf8").catch(() => "") : "";
+      response.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "content-disposition": 'attachment; filename="audit.jsonl"', "cache-control": "no-store" });
+      response.end(raw); return;
+    }
     if (request.method === "GET" && url.pathname === "/api/providers") return json(response, 200, loadProviders());
+    if (request.method === "GET" && url.pathname === "/api/preferences") return json(response, 200, { preferences: preferences.get() });
     if (request.method === "GET" && url.pathname === "/api/demo-user") return json(response, 200, JSON.parse(await readFile(join(root, "fixtures", "demo-user.json"), "utf8")));
     if (request.method === "GET" && url.pathname === "/api/events") { response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" }); clients.add(response); response.write(`data: ${JSON.stringify(await snapshot())}\n\n`); request.on("close", () => clients.delete(response)); return; }
     if (request.method === "POST" && url.pathname === "/api/key") {
@@ -187,6 +208,11 @@ const server = createServer(async (request, response) => {
       const body = await readJsonBody(request);
       try { apiKeys.set(body); } catch (error) { return json(response, 400, { error: error instanceof Error ? error.message : "Invalid model config." }); }
       await broadcast(); return json(response, 200, { key: apiKeys.status() });
+    }
+    if (request.method === "POST" && url.pathname === "/api/preferences") {
+      if (service.isRunning()) return json(response, 409, { error: "A task is running; preferences cannot be changed." });
+      try { const saved = preferences.set(await readJsonBody(request)); await broadcast(); return json(response, 200, { preferences: saved }); }
+      catch (error) { return json(response, 400, { error: error instanceof Error ? error.message : "Invalid preferences." }); }
     }
     if (request.method === "POST" && url.pathname === "/api/key/test") {
       return json(response, 200, await apiKeys.test());
@@ -196,8 +222,29 @@ const server = createServer(async (request, response) => {
       if (apiKeys.status().source === "environment") return json(response, 409, { error: "The environment key cannot be cleared here; change the environment variables and restart." });
       apiKeys.forget(); await broadcast(); return json(response, 200, { key: apiKeys.status() });
     }
-    if (request.method === "POST" && url.pathname === "/api/start") { const body = await readJsonBody(request); const result = await service.startRun({ task: typeof body.task === "string" ? body.task : undefined, mode: body.mode === "real" ? "real" : "mock" }); await broadcast(); return json(response, result.accepted ? 202 : 409, result); }
+    if (request.method === "POST" && url.pathname === "/api/start") {
+      const body = await readJsonBody(request); const task = typeof body.task === "string" ? body.task.trim() : "";
+      const profile = body.useDemo ? (body.mode === "real" ? REAL_STORE_PROFILE : mockProfile()) : preferences.get();
+      if (!profile) return json(response, 400, { accepted: false, reason: "Set your preferences or choose Alex's example first." });
+      const latest = await latestRun();
+      const result = await service.startRun({ task, taskContext: task, profile, previousCart: latest.state?.cartSnapshot ?? [], mode: body.mode === "real" ? "real" : "mock" }); await broadcast(); return json(response, result.accepted ? 202 : 409, result);
+    }
+    if (request.method === "POST" && url.pathname === "/api/follow-up") {
+      if (service.isRunning()) return json(response, 409, { accepted: false, reason: "I'll use that after this round." });
+      const body = await readJsonBody(request); const addition = typeof body.message === "string" ? body.message.trim() : "";
+      const latest = await latestRun(); const state = latest.state;
+      if (!addition || !state?.taskContext) return json(response, 400, { accepted: false, reason: "Tell me what to change after a completed task." });
+      const result = await service.startFollowUp(state, addition, latest.runDir);
+      await broadcast(); return json(response, result.accepted ? 202 : 409, result);
+    }
     if (request.method === "POST" && url.pathname === "/api/stop") { if (!service.isRunning()) return json(response, 409, { stopped: false, reason: "No task is currently running" }); await setStop(runsRoot); await broadcast(); return json(response, 202, { stopped: true }); }
+    if (request.method === "POST" && url.pathname === "/api/message") {
+      const body = await readJsonBody(request); const message = typeof body.message === "string" ? body.message.trim() : "";
+      if (!message) return json(response, 400, { accepted: false, reason: "Write a message first." });
+      if (!service.isRunning()) return json(response, 409, { accepted: false, reason: "This round has finished; send it as a follow-up." });
+      if (/^(stop|cancel|pause|emergency stop|停止|停下|急停)$/i.test(message)) { await setStop(runsRoot); await broadcast(); return json(response, 202, { accepted: true, stopped: true }); }
+      pendingMessage = message; await broadcast(); return json(response, 202, { accepted: true, queued: true, message: "I'll use that after this round." });
+    }
     if (request.method === "POST" && url.pathname === "/api/unlock") {
       if (service.isRunning()) return json(response, 409, { accepted: false, reason: "Current task has not stopped yet" });
       const latest = await latestRun(); if (!latest.state) return json(response, 404, { accepted: false, reason: "No task is available to resume" });
@@ -206,7 +253,7 @@ const server = createServer(async (request, response) => {
         // This server resumes immediately; the marker exists only for the separate CLI resume path.
         await rm(join(runsRoot, "UNLOCKED"), { force: true });
       } else if (latest.state.status !== "running") return json(response, 409, { accepted: false, reason: "Latest task does not need to resume" });
-      const result = await service.startRun({ resume: { state: latest.state, runDir: latest.runDir! } }); await broadcast(); return json(response, result.accepted ? 202 : 409, result);
+      const result = await service.startRun({ resume: { state: latest.state, runDir: latest.runDir! }, taskContext: latest.state.taskContext, profile: latest.state.profile }); await broadcast(); return json(response, result.accepted ? 202 : 409, result);
     }
     if (request.method === "POST" && url.pathname === "/api/suggest/add") {
       if (service.isRunning()) return json(response, 409, { accepted: false, reason: "Current task has not stopped yet" });

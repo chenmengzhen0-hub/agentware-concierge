@@ -81,7 +81,7 @@ export class ScriptedPlanner implements Planner {
     switch (last.action.type) {
       case "search": return candidates[0]
         ? { type: "inspect", domain: "mock.shop", productId: candidates[0].id, reason: "EVIDENCE-search: inspect the first candidate" }
-        : { type: "stop", domain: "mock.shop", reason: "No candidates" };
+        : { type: "stop", domain: "mock.shop", reason: `No matching items at mock.shop for the search '${last.action.query}'. Nothing could be checked against the must-haves. Try another shop or relax one must-have.` };
       case "inspect": {
         const product = inspected.at(-1);
         return product

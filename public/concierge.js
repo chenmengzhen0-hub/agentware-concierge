@@ -127,25 +127,39 @@ function englishReason(value, fallback) {
   for (const [pattern, render] of REASON_PATTERNS) { const m = text.match(pattern); if (m) return render(m); }
   return fallback;
 }
-function sentence(entry, products = new Map()) {
+function publicReason(value, fallback) {
+  const reason = englishReason(value, fallback);
+  return /gid:\/\/|\b(?:variant|line|product)Id\b|[{}]|(?:^|\s)[\w.]+=[^\s]/i.test(reason) ? fallback : reason;
+}
+export function timelineMessage(entry, products = new Map()) {
   const p = entry.params || {}, shop = p.site || p.domain || "the shop";
-  const productName = products.get(p.productId)?.title || p.productId || "that item";
-  if (entry.gate === "deny") return `Skipped ${productName}: ${englishReason(entry.reason, "the verified product data did not meet the requirement")}.`;
+  const product = products.get(p.productId);
+  const productName = product?.title || "that item";
+  if (entry.action === "flag_data_issue" && entry.gate !== "allow") return null;
+  if (entry.action === "data_sweep") {
+    const count = Number(p.confirmedCount || 0);
+    return count === 0
+      ? "Checked this listing's details for mistakes — none found."
+      : `Found ${count} problem${count === 1 ? "" : "s"} in this listing's details — I won't rely on ${count === 1 ? "it" : "them"}.`;
+  }
+  if (entry.gate === "deny") return `Skipped ${productName}: ${publicReason(entry.reason, "the verified product data did not meet the requirement")}.`;
   if (entry.action === "search") { const count = String(entry.adapterSummary || "").match(/\d+/)?.[0]; return `Looking at ${shop} for '${p.query || "your request"}'… ${count ? `found ${count}` : "search complete"}.`; }
   if (entry.action === "inspect") return `Checking ${productName}: material, sizes, price.`;
   if (entry.action === "read_reviews") return `Checking the available rating summary for ${shop}.`;
   if (entry.action === "compare") return `Comparing ${p.productIds?.length || 0} verified options.`;
   if (entry.action === "add_cart") {
-    const variant = products.get(p.productId)?.variants?.find((v) => v.id === p.variantId)?.title;
+    const variant = product?.variants?.find((v) => v.id === p.variantId)?.title;
     return `Added ${productName}${variant ? ` (${variant})` : ""}, ${money(p.currency, p.unitPrice)}, to your cart.`;
   }
-  if (entry.action === "verify_cart") return /^(Cart matches strict verification|Cart is empty and verified)$/.test(entry.adapterSummary || "") ? "Re-read the cart from the shop: it matches." : `The cart did not match: ${entry.adapterSummary || entry.reason}.`;
+  if (entry.action === "verify_cart") return /^(Cart matches strict verification|Cart is empty and verified)$/.test(entry.adapterSummary || "") ? "Re-read the cart from the shop: it matches." : `The cart did not match what I added. I stopped before handoff.`;
   if (entry.action === "flag_data_issue") return `I don't trust this listing: ${englishReason(entry.reason, "the product data conflicts")}.`;
   if (entry.action === "suggest_item") return `Suggested something she might also need: ${englishReason(entry.reason, "a related item")}.`;
   if (entry.action === "prepare_checkout") return "Everything is checked. The shop's handoff link is ready for you.";
-  if (entry.action === "stop" || entry.gate === "stop") return `I stopped: ${englishReason(entry.reason, "the task could not continue safely")}.`;
-  return englishReason(entry.reason || entry.adapterSummary, `${entry.action} complete.`);
+  if (entry.action === "stop" || entry.gate === "stop") return `I stopped: ${publicReason(entry.reason, "the task could not continue safely")}.`;
+  return publicReason(entry.reason || entry.adapterSummary, `${entry.action} complete.`);
 }
+
+const sentence = timelineMessage;
 
 function selected(data) {
   const state = data.state || {}, expected = state.cartRef?.expectedLine || state.cartSnapshot?.[0];
@@ -370,33 +384,44 @@ function renderStop(data) {
   const card = $("stop-card"), report = data.stopReport; card.hidden = data.state?.status !== "stopped";
   if (!card.hidden) { const count = report?.uncertain?.length || 0; const uncertain = count ? ` ${count} request${count === 1 ? "" : "s"} may still be billed.` : ""; const reason = englishReason(report?.reason || data.state?.lastDecision, "the task could not continue safely"); card.replaceChildren(node("h2", "", "Stopped safely"), node("p", "", `I stopped because ${reason}.${uncertain}`)); }
 }
+function renderPreferences(preferences) {
+  const card = $("preference-card"); card.hidden = !preferences; if (!preferences) return;
+  card.replaceChildren(node("strong", "", "Your preferences"), node("p", "muted", `Must be: ${preferences.required.join(", ") || "none"} · Avoid: ${preferences.avoided.join(", ") || "none"} · ${preferences.currency} ${preferences.perItemMax} per item · ${preferences.currency} ${preferences.cartMax} total`));
+  $("pref-required").value = preferences.required.join(", "); $("pref-avoided").value = preferences.avoided.join(", "); $("pref-item").value = preferences.perItemMax; $("pref-cart").value = preferences.cartMax; $("pref-currency").value = preferences.currency; $("pref-about").value = preferences.about?.join(" ") || "";
+}
 function renderKey(status, running = false) {
   const key = status || { hasKey: false, source: "none", model: "scripted" };
-  if (!key.hasKey) $("key-status").textContent = "No key — running the fixed flow";
-  else if (key.source === "environment") $("key-status").textContent = `Environment key · ${key.protocol} · ${key.model} · ends in ••••${key.last4}`;
-  else $("key-status").textContent = `Key set · ${key.protocol} · ${key.model} · ${key.baseUrl} · ends in ••••${key.last4}`;
+  $("model-toggle").textContent = key.hasKey ? `Model: ${key.model} ✓` : "Model: not set — scripted demo";
+  if (!key.hasKey) $("key-status").textContent = "No key saved. The scripted demo will run.";
+  else $("key-status").textContent = `Saved ✓ ends in ••••${key.last4}${key.source === "interface" ? " (kept in memory until the server restarts)" : ""}`;
+  $("key-input-field").hidden = key.hasKey; $("key-save").hidden = key.hasKey; $("key-change").hidden = !key.hasKey || key.source !== "interface";
   $("api-key").disabled = running;
   $("key-save").disabled = running;
   $("key-test").disabled = running || !key.hasKey;
   $("key-forget").disabled = running || key.source !== "interface";
   $("key-forget").title = key.source === "environment" ? "Change the environment variables and restart to remove an environment key." : "";
 }
-function auditEntry(entry) {
-  const item = node("article", `audit-entry ${entry.gate === "allow" ? "" : "audit-warning"}`); item.append(node("strong", "", `Step ${entry.step} · ${entry.action} · Gate ${entry.gate}`), node("p", "", sentence(entry)));
-  const details = node("details"), pre = node("pre", ""); pre.textContent = JSON.stringify(entry.params || {}, null, 2); details.append(node("summary", "", "Parameters and details"), pre); item.append(details); return item;
+function auditEntry(entry, products) {
+  const label = ({ search: "Searched", inspect: "Inspected", data_sweep: "Checked listing details", add_cart: "Added to cart", verify_cart: "Read back cart", prepare_checkout: "Prepared handoff", stop: "Stopped", flag_data_issue: "Flagged a data problem" })[entry.action] || String(entry.action || "Step").replaceAll("_", " ");
+  const message = sentence(entry, products) || publicReason(entry.reason, entry.adapterSummary || "Recorded");
+  const cost = Number(entry.stepCost?.estimatedUsd || 0).toFixed(4);
+  const item = node("article", `audit-entry ${entry.gate === "deny" || entry.gate === "stop" ? "audit-warning" : ""}`); item.append(node("strong", "", `Step ${entry.step} · ${label} · Gate: ${entry.gate || "local"} · cost $${cost}`), node("p", "", message));
+  const details = node("details"), pre = node("pre", ""); pre.textContent = JSON.stringify(entry, null, 2); details.append(node("summary", "", "Details"), pre); item.append(details); return item;
 }
 
 export function render(data) {
   lastData = data;
   const state = data.state || {}, timeline = data.timeline || [];
+  $("task").placeholder = state.taskContext && !data.running && ["waiting_for_human", "stopped"].includes(state.status) ? "Tell the concierge what to change — e.g. 'a lighter colour', 'cheaper', 'size M'" : "Tell the concierge what you need";
   $("connection").textContent = data.running ? "Working" : state.status === "waiting_for_human" ? "Ready for you" : state.status || "Ready";
-  renderKey(data.key, Boolean(data.running));
-  $("start").disabled = Boolean(data.running || data.recoverable); $("real-start").disabled = Boolean(data.running || data.recoverable); $("stop").disabled = !data.running; $("unlock").hidden = !(state.status === "stopped" || data.recoverable);
+  renderKey(data.key, Boolean(data.running)); renderPreferences(data.preferences);
+  $("start").disabled = Boolean(data.recoverable); $("real-start").disabled = Boolean(data.running || data.recoverable); $("stop").disabled = !data.running; $("unlock").hidden = !(state.status === "stopped" || data.recoverable);
   const products = new Map((state.candidates || []).map((product) => [product.id, product]));
-  const conversation = $("conversation"); conversation.replaceChildren(); if (!data.key?.hasKey) conversation.append(node("p", "message", "No API key yet, so I'm using the fixed demo flow.")); if (!timeline.length) conversation.append(node("p", "empty", "Tell me what you need. I’ll explain each step and stop before checkout.")); timeline.forEach((entry) => conversation.append(node("p", `message ${entry.gate === "deny" || entry.gate === "stop" ? "message-warning" : ""}`, sentence(entry, products)))); conversation.scrollTop = conversation.scrollHeight;
+  const conversation = $("conversation"); conversation.replaceChildren(); if (state.taskContext) conversation.append(node("p", "message message-user", state.taskContext)); if (state.previousCart?.length) conversation.append(node("p", "message", `Your cart from the last task still has ${state.previousCart.length} item${state.previousCart.length === 1 ? "" : "s"}. I'll leave it alone.`)); if (!data.key?.hasKey) conversation.append(node("p", "message", "No API key yet, so I'm using the fixed demo flow.")); if (!timeline.length) conversation.append(node("p", "empty", "Tell me what you need. I’ll explain each step and stop before checkout.")); timeline.forEach((entry) => { const message = sentence(entry, products); if (message) conversation.append(node("p", `message ${entry.gate === "deny" || entry.gate === "stop" ? "message-warning" : ""}`, message)); }); if (data.queuedMessage) conversation.append(node("p", "message message-user", data.queuedMessage), node("p", "message", "I'll use that after this round.")); conversation.scrollTop = conversation.scrollHeight;
   renderRecommendation(data); renderOptions(data); renderSuggestions(data); renderCart(data); renderIssues(data); renderStop(data);
   $("metric-step").textContent = String(state.step || 0); $("metric-tool").textContent = state.lastToolCall || "—"; $("metric-decision").textContent = englishReason(state.lastDecision, state.lastToolCall ? `${state.lastToolCall} completed safely` : "No decision yet"); const cost = state.cumulativeCost || {}; $("metric-cost").textContent = cost.costUnknown ? `cost unknown — capped at ${data.caps?.token ?? "N"} tokens` : `${cost.modelTokens || 0} tokens · $${Number(cost.estimatedUsd || 0).toFixed(6)}`;
-  const audit = $("audit-timeline"); audit.replaceChildren(); [...timeline].reverse().forEach((entry) => audit.append(auditEntry(entry))); if (!timeline.length) audit.append(node("p", "empty", "No audit entries yet.")); $("raw-stop-report").textContent = data.stopReport ? JSON.stringify(data.stopReport, null, 2) : "No stop report.";
+  const modelCalls = timeline.filter((entry) => Number(entry.stepCost?.modelTokens || 0) > 0).length, denies = timeline.filter((entry) => entry.gate === "deny").length, issues = state.dataIssues?.length || 0, totalCost = Number(state.cumulativeCost?.estimatedUsd || 0).toFixed(6); $("audit-summary").textContent = `${state.step || 0} steps · ${modelCalls} model calls · $${totalCost} total · ${denies} Gate denials · ${issues} data problems`;
+  const audit = $("audit-timeline"); audit.replaceChildren(); [...timeline].reverse().forEach((entry) => audit.append(auditEntry(entry, products))); if (!timeline.length) audit.append(node("p", "empty", "No audit entries yet.")); $("raw-stop-report").textContent = data.stopReport ? JSON.stringify(data.stopReport, null, 2) : "No stop report."; $("raw-audit-log").textContent = timeline.length ? timeline.map((entry) => JSON.stringify(entry)).join("\n") : "No audit entries yet.";
 }
 async function post(path, body) { const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) }); const result = await response.json(); if (!response.ok) window.alert(result.reason || result.error || "Request failed"); return result; }
 async function remove(path) { const response = await fetch(path, { method: "DELETE", headers: { "content-type": "application/json" }, body: "{}" }); const result = await response.json(); if (!response.ok) window.alert(result.error || "Request failed"); return response.ok ? result : null; }
@@ -404,8 +429,14 @@ async function remove(path) { const response = await fetch(path, { method: "DELE
 if (typeof document !== "undefined") {
   await loadProviders();
   await loadShops();
-  $("demo").onclick = async () => { $("task").value = (await fetch("/api/demo-user").then((r) => r.json())).task; }; $("start").onclick = () => post("/api/start", { task: $("task").value }); $("real-start").onclick = () => post("/api/start", { task: $("task").value, mode: "real" }); $("stop").onclick = () => post("/api/stop"); $("unlock").onclick = () => post("/api/unlock");
-  $("key-save").onclick = async () => { const input = $("api-key"); const response = await post("/api/key", { protocol: $("protocol").value, baseUrl: $("base-url").value.trim(), model: currentModelValue(), key: input.value }); if (response?.key) { input.value = ""; $("key-result").textContent = "Saved in server memory."; $("key-result").className = "key-result good"; renderKey(response.key); syncModelForm(response.key); } };
+  let useDemo = false;
+  $("demo").onclick = async () => { const demo = await fetch("/api/demo-user").then((r) => r.json()); $("task").value = demo.task; useDemo = true; };
+  const submitTask = (mode) => { if (lastData?.running) return post("/api/message", { message: $("task").value }); const finished = lastData?.state?.taskContext && ["waiting_for_human", "stopped"].includes(lastData?.state?.status); return finished ? post("/api/follow-up", { message: $("task").value }) : post("/api/start", { task: $("task").value, mode, useDemo }); };
+  $("start").onclick = () => submitTask("mock"); $("real-start").onclick = () => submitTask("real"); $("stop").onclick = () => post("/api/stop"); $("unlock").onclick = () => post("/api/unlock");
+  $("preference-toggle").onclick = () => { $("preference-panel").hidden = !$("preference-panel").hidden; };
+  $("preference-save").onclick = async () => { const response = await post("/api/preferences", { required: $("pref-required").value, avoided: $("pref-avoided").value, perItemMax: $("pref-item").value, cartMax: $("pref-cart").value, currency: $("pref-currency").value, about: $("pref-about").value }); if (response?.preferences) { useDemo = false; renderPreferences(response.preferences); $("preference-panel").hidden = true; } };
+  $("key-save").onclick = async () => { const input = $("api-key"); const response = await post("/api/key", { protocol: $("protocol").value, baseUrl: $("base-url").value.trim(), model: currentModelValue(), key: input.value }); if (response?.key) { input.value = ""; $("key-result").textContent = "Saved."; $("key-result").className = "key-result good"; renderKey(response.key); syncModelForm(response.key); } };
+  $("key-change").onclick = () => { $("key-input-field").hidden = false; $("key-save").hidden = false; $("key-change").hidden = true; $("api-key").focus(); };
   $("key-test").onclick = async () => { $("key-result").textContent = "Testing…"; $("key-result").className = "key-result"; const response = await post("/api/key/test"); const text = { usable: "Key is usable.", rejected: "Key was rejected (401).", network_error: "Network error while testing the key." }[response?.result] || "Could not test the key."; $("key-result").textContent = text; $("key-result").className = `key-result ${response?.result === "usable" ? "good" : "bad"}`; };
   $("key-forget").onclick = async () => { const response = await remove("/api/key"); if (response?.key) { $("api-key").value = ""; $("key-result").textContent = "Interface key forgotten."; $("key-result").className = "key-result"; renderKey(response.key); syncModelForm(response.key); } };
   document.querySelectorAll("[data-tab]").forEach((button) => button.addEventListener("click", () => { document.querySelectorAll("[data-tab]").forEach((item) => item.classList.toggle("active", item === button)); $("concierge-page").hidden = button.dataset.tab !== "concierge"; $("audit-page").hidden = button.dataset.tab !== "audit"; }));

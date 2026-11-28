@@ -27,7 +27,7 @@ MODEL=scripted npm start
 $env:MODEL="scripted"; npm start
 ```
 
-Open http://127.0.0.1:3000 , optionally click **Use Alex's example**, then **Ask concierge**. The page shows the current step, every tool call with its Gate result, the reason for each decision and the cumulative cost. You can close the page; the run keeps going on the server, and reopening the page shows the full timeline.
+Open http://127.0.0.1:3000 . Choose **Set my preferences** or **Use Alex's example**, then ask the concierge. After a handoff or stop, use the same box to ask for a different colour, price or size; the next round keeps the original request and prior conclusion as context. Preferences and API keys are held in server memory only and disappear on restart. The Audit tab keeps the raw details behind expandable rows.
 
 If port 3000 is already in use, stop the other process or choose another port: `PORT=3001 npm start` on macOS/Linux, or `$env:PORT=3001; npm start` in Windows PowerShell.
 
