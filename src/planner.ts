@@ -1,6 +1,7 @@
 import type { Action } from "./actions.ts";
 import type { AdapterResult, Product } from "./adapters/types.ts";
 import { hasTerm } from "./gate.ts";
+import { requiredTermVerdict } from "./terms.ts";
 import type { ModelUsage } from "./pricing.ts";
 
 export interface PlannerFeedback { action: Action; gate: "allow" | "deny" | "stop"; reason: string; result?: AdapterResult }
@@ -18,15 +19,20 @@ const BUDGET = 80;
 const REQUIRED = ["cotton"];
 const AVOIDED = ["final sale", "men's"];
 
+/** Cheapest in-stock, budget-currency variant at or under the per-item budget, if any. */
+function budgetVariant(product: Product) {
+  const candidates = product.variants.filter((variant) => variant.available && variant.currency === "CAD" && variant.price <= BUDGET);
+  return candidates.reduce<(typeof candidates)[number] | undefined>((best, variant) => (!best || variant.price < best.price ? variant : best), undefined);
+}
+
 function passesHard(product: Product): boolean {
-  const attrs = product.attributes.map((value) => value.toLowerCase());
-  if (REQUIRED.some((value) => !attrs.some((attr) => hasTerm(attr, value)))) return false;
-  if (AVOIDED.some((value) => attrs.some((attr) => hasTerm(attr, value)))) return false;
-  return product.variants.some((variant) => variant.available && variant.currency === "CAD" && variant.price <= BUDGET);
+  if (REQUIRED.some((value) => requiredTermVerdict(product.attributes, value).status !== "yes")) return false;
+  if (AVOIDED.some((value) => product.attributes.some((attr) => hasTerm(attr, value)))) return false;
+  return budgetVariant(product) !== undefined;
 }
 
 function addCartAction(product: Product): Action {
-  const variant = product.variants.find((value) => value.available && value.currency === "CAD" && value.price <= BUDGET)!;
+  const variant = budgetVariant(product)!;
   return {
     type: "add_cart", domain: "mock.shop", productId: product.id, variantId: variant.id, quantity: 1,
     unitPrice: variant.price, currency: variant.currency,

@@ -37,6 +37,7 @@ async function loadShops() {
 const REASON_PATTERNS = [
   [/急停/, () => "you pressed Emergency stop"],
   [/核实信息里找不到必须项 (.+?)（/, (m) => `the product data doesn't show ${m[1]}`],
+  [/必须项 (.+?) 证据不足：(.+)/, (m) => `the product data doesn't clearly show ${m[1]}: ${m[2]}`],
   [/包含避开项 (.+)/, (m) => `it's marked "${m[1]}", which you avoid`],
   [/单件价格 ([\d.]+) 超过预算 ([\d.]+)/, (m) => `its price ${m[1]} is over your ${m[2]} per-item budget`],
   [/购物车总额超过预算/, () => "the cart total would go over your budget"],
