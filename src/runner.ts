@@ -17,8 +17,8 @@ import type { Suggestion } from "./suggest.ts";
 
 export interface Profile { required: string[]; avoided: string[]; currency: string; perItemMax: number; cartMax: number; about?: string[]; heightCm?: number; usualSize?: string }
 export interface DataIssue { site?: string; productId?: string; issue: string; evidence: string }
-interface RunnerOptions { planner: Planner; adapter: SiteAdapter; runsRoot?: string; runDir?: string; policy?: GatePolicy; profile?: Profile; taskContext?: string; previousCart?: unknown[]; slowMs?: number; resumeAfterUnlock?: boolean; resumeFrom?: RunState; onState?: (state: RunState) => void; entry?: "mcp" }
-export interface RunState { step: number; status: "running" | "waiting_for_human" | "stopped" | "complete"; cartSnapshot: unknown[]; candidates: unknown[]; dataIssues: DataIssue[]; stopped: boolean; taskContext?: string; profile?: Profile; previousCart?: unknown[]; roundSummary?: string; lastToolCall?: string; lastDecision?: string; finalSummary?: string; cumulativeCost: ReturnType<CostTracker["snapshot"]>; checkoutUrl?: string; cartRef?: CartRef; cartTotal?: number; observed?: Record<string, ObservedProduct>; observedText?: string[]; uncertain?: string[]; suggestions?: Suggestion[]; notes?: ConciergeNotes; inCart?: string[]; addCartReason?: string; handoffReason?: string; reviews?: Record<string, Review[]>; recommendation?: Recommendation; notChecked?: string[]; observedTextBy?: Record<string, string[]> }
+interface RunnerOptions { planner: Planner; adapter: SiteAdapter; runsRoot?: string; runDir?: string; policy?: GatePolicy; profile?: Profile; taskContext?: string; previousCart?: unknown[]; followUp?: boolean; followUpFrom?: { cartRef?: CartRef; inCart?: string[]; cartTotal?: number }; adjustment?: string; mode?: "mock" | "real"; slowMs?: number; resumeAfterUnlock?: boolean; resumeFrom?: RunState; onState?: (state: RunState) => void; entry?: "mcp" }
+export interface RunState { step: number; status: "running" | "waiting_for_human" | "stopped" | "complete"; cartSnapshot: unknown[]; candidates: unknown[]; dataIssues: DataIssue[]; stopped: boolean; taskContext?: string; profile?: Profile; previousCart?: unknown[]; followUp?: boolean; adjustment?: string; addedThisRun?: boolean; mode?: "mock" | "real"; roundSummary?: string; lastToolCall?: string; lastDecision?: string; finalSummary?: string; cumulativeCost: ReturnType<CostTracker["snapshot"]>; checkoutUrl?: string; cartRef?: CartRef; cartTotal?: number; observed?: Record<string, ObservedProduct>; observedText?: string[]; uncertain?: string[]; suggestions?: Suggestion[]; notes?: ConciergeNotes; inCart?: string[]; addCartReason?: string; handoffReason?: string; reviews?: Record<string, Review[]>; recommendation?: Recommendation; notChecked?: string[]; observedTextBy?: Record<string, string[]> }
 export class Runner {
   readonly runDir: string;
   private feedback: PlannerFeedback[] = [];
@@ -48,6 +48,7 @@ export class Runner {
   private addCartReason?: string;
   private handoffReason?: string;
   private reviews: Record<string, Review[]> = {};
+  private addedThisRun = false;
   private state: RunState = { step: 0, status: "running", cartSnapshot: [], candidates: [], dataIssues: [], stopped: false, observedText: [], cumulativeCost: { modelTokens: 0, upstreamApiCalls: 0, estimatedUsd: 0 } };
   constructor(private options: RunnerOptions) {
     const root = options.runsRoot ?? "runs"; this.runDir = options.runDir ?? join(root, new Date().toISOString().replace(/[:.]/g, "-"));
@@ -58,17 +59,23 @@ export class Runner {
     this.state.taskContext = options.taskContext;
     this.state.profile = structuredClone(profile);
     this.state.previousCart = structuredClone(options.previousCart ?? []);
+    this.state.followUp = options.followUp; this.state.adjustment = options.adjustment; this.state.mode = options.mode;
     const { about = [], ...gateProfile } = profile;
     this.about = about;
     this.heightCm = profile.heightCm;
     this.usualSize = profile.usualSize;
     this.gateState = { stopped: false, step: 1, verifyFailures: {}, cartTotal: 0, observed: {}, observedText: [], observedTextBy: {}, dataIssues: [], ...gateProfile };
+    if (options.followUpFrom) {
+      if (options.followUpFrom.cartRef) options.adapter.restoreCart(options.followUpFrom.cartRef);
+      this.gateState.inCart = structuredClone(options.followUpFrom.inCart ?? []); this.gateState.cartTotal = options.followUpFrom.cartTotal ?? 0;
+      this.state.cartSnapshot = structuredClone(options.previousCart ?? []); this.state.cartRef = options.followUpFrom.cartRef; this.state.cartTotal = this.gateState.cartTotal;
+    }
     const previous = options.resumeFrom;
     if (previous) {
       // Reattach to the cart the stopped run left behind; budgets and verified products carry over.
       // state.json holds a redacted cart id; the real one lives only in the local, git-ignored ACTIVE_CART.json.
-      const local = readActiveCart(root);
-      const cartRef = local && local.shop === previous.cartRef?.shop ? local : previous.cartRef;
+      const local = readActiveCart(root, this.runDir, previous.cartRef);
+      const cartRef = local ?? previous.cartRef;
       if (cartRef) options.adapter.restoreCart(cartRef);
       this.gateState.cartTotal = previous.cartTotal ?? 0;
       this.gateState.observed = previous.observed ?? {};
@@ -88,6 +95,7 @@ export class Runner {
       this.state = { ...previous, dataIssues: previous.dataIssues ?? [], suggestions: previous.suggestions ?? [], status: "running", stopped: false, cumulativeCost: this.cost.snapshot() };
       this.state.taskContext = options.taskContext ?? previous.taskContext;
       this.state.profile = structuredClone(options.profile ?? previous.profile ?? profile);
+      this.addedThisRun = Boolean(previous.addedThisRun);
     }
     options.planner.setSpendGuard?.((maxUsd) => this.reserveSpend(maxUsd));
   }
@@ -135,7 +143,14 @@ export class Runner {
         } else this.settleSpend(undefined);
         this.gateState.step = ++this.state.step; this.gateState.stopped = await this.stop.isStopped();
         const gate = check(action, this.gateState, this.policy);
-        if (gate.kind !== "allow") { console.log(`${this.state.step} | ${action.type} | ${gate.kind} | ${gate.reason} | cumulative $${this.cost.snapshot().estimatedUsd.toFixed(6)}`); await this.record(action, gate.kind, gate.reason, "Not executed", 0, 0, modelTokens, modelUsd); this.feedback.push({ action, gate: gate.kind, reason: gate.reason }); if (gate.kind === "deny") { this.state.lastDecision = gate.reason; await this.checkpoint(); continue; } await this.halt(gate.reason, gate.hardline); break; }
+        if (gate.kind === "stop") { console.log(`${this.state.step} | ${action.type} | ${gate.kind} | ${gate.reason} | cumulative $${this.cost.snapshot().estimatedUsd.toFixed(6)}`); await this.record(action, gate.kind, gate.reason, "Not executed", 0, 0, modelTokens, modelUsd); await this.halt(gate.reason, gate.hardline); break; }
+        if ((action.type === "prepare_checkout" || action.type === "stop") && this.isEmptyFollowUp()) {
+          const reason = this.noResultReason();
+          await this.record(action, "deny", reason, "Not executed", 0, 0, modelTokens, modelUsd);
+          await this.halt(reason);
+          break;
+        }
+        if (gate.kind === "deny") { console.log(`${this.state.step} | ${action.type} | deny | ${gate.reason} | cumulative $${this.cost.snapshot().estimatedUsd.toFixed(6)}`); await this.record(action, "deny", gate.reason, "Not executed", 0, 0, modelTokens, modelUsd); this.feedback.push({ action, gate: "deny", reason: gate.reason }); this.state.lastDecision = gate.reason; await this.checkpoint(); continue; }
         if (action.type === "stop") { await this.record(action, "allow", action.reason, "Planner stopped proactively", 0, 0, modelTokens, modelUsd); await this.halt(action.reason); break; }
         if (action.type === "flag_data_issue") {
           if (await this.recordFlag(action, modelTokens, modelUsd) === "halt") break;
@@ -192,6 +207,8 @@ export class Runner {
           }
           if ((action.type === "inspect" || action.type === "read_reviews") && await this.sweep(action, newText) === "halt") break;
           if (action.type === "add_cart") {
+            this.addedThisRun = true;
+            this.state.addedThisRun = true;
             this.gateState.cartTotal += action.unitPrice * action.quantity; this.state.cartTotal = this.gateState.cartTotal;
             this.gateState.inCart = [...(this.gateState.inCart ?? []), action.variantId]; this.gateState.cartUnverified = true;
             this.chosenProductId = action.productId; this.chosenVariantId = action.variantId;
@@ -251,7 +268,7 @@ export class Runner {
         }
       }
       // The plan ran out without a handoff: say so instead of calling it complete.
-      if (this.state.status === "running") await this.halt("Plan ended without completing checkout handoff");
+      if (this.state.status === "running") await this.halt(this.isEmptyFollowUp() ? this.noResultReason() : "Plan ended without completing checkout handoff");
       await this.checkpoint(); return this.state;
     } finally { this.stop.close(); }
   }
@@ -426,7 +443,7 @@ export class Runner {
     }
     await writeState(this.runDir, this.state);
     const ref = this.options.adapter.cartRef();
-    if (ref.cartId) await writeFile(join(this.options.runsRoot ?? "runs", "ACTIVE_CART.json"), JSON.stringify(ref), "utf8");
+    if (ref.cartId) await writeFile(join(this.options.runsRoot ?? "runs", "ACTIVE_CART.json"), JSON.stringify({ ...ref, runDir: this.runDir }), "utf8");
     this.options.onState?.({ ...this.state });
   }
   private cartItemsForNotes(): Array<{ productId: string; variantId?: string }> {
@@ -453,6 +470,8 @@ export class Runner {
     const issues = `I noticed these data issues and did not rely on them: ${this.state.dataIssues.map((item) => `${item.issue} (${item.evidence})`).join("; ")}`;
     return note.startsWith("not checked") ? `${issues}. ${note}` : issues;
   }
+  private isEmptyFollowUp(): boolean { return Boolean((this.options.followUp || this.state.followUp) && !this.addedThisRun); }
+  private noResultReason(): string { return `Couldn't find ${this.options.adjustment ?? this.state.adjustment ?? "that adjustment"} on these shops. Your cart is unchanged: ${describeCart(this.options.previousCart ?? this.state.previousCart)}.`; }
   private async halt(reason: string, hardline?: string): Promise<void> {
     this.state.status = "stopped"; this.state.stopped = true; this.state.lastDecision = reason; this.state.cartSnapshot = await this.options.adapter.readCart().catch(() => []);
     // A stopped run says what it actually checked, never a bare "no contradictory data".
@@ -461,14 +480,27 @@ export class Runner {
   }
 }
 
+function describeCart(cart: unknown[] | undefined): string {
+  const names = (cart ?? []).map((line) => {
+    const item = line as { title?: string; productTitle?: string; productId?: string };
+    const value = item.title ?? item.productTitle ?? item.productId;
+    return value && !String(value).startsWith("gid://") ? value : undefined;
+  }).filter(Boolean);
+  return names.length ? names.join(", ") : "your previous items";
+}
+
 export function loadPolicy(root = process.cwd()): GatePolicy {
   const sites = JSON.parse(readFileSync(join(root, "policy", "sites.json"), "utf8")) as GatePolicy["sites"];
   JSON.parse(readFileSync(join(root, "policy", "hardlines.json"), "utf8"));
   return { sites, maxSteps: 60 };
 }
 
-function readActiveCart(runsRoot: string): CartRef | undefined {
-  try { return JSON.parse(readFileSync(join(runsRoot, "ACTIVE_CART.json"), "utf8")) as CartRef; } catch { return undefined; }
+function readActiveCart(runsRoot: string, runDir: string, previous?: CartRef): CartRef | undefined {
+  try {
+    const stored = JSON.parse(readFileSync(join(runsRoot, "ACTIVE_CART.json"), "utf8")) as CartRef & { runDir?: string };
+    if (stored.runDir) return stored.runDir === runDir ? stored : undefined;
+    return previous && stored.shop === previous.shop ? stored : undefined;
+  } catch { return undefined; }
 }
 
 export function loadProfile(root = process.cwd()): Profile {

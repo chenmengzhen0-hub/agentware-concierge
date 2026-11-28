@@ -1,6 +1,6 @@
 import { createServer, type ServerResponse } from "node:http";
-import { readFile, readdir, rm } from "node:fs/promises";
-import { readFileSync } from "node:fs";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Action } from "./actions.ts";
@@ -28,6 +28,8 @@ const clients = new Set<ServerResponse>();
 const apiKeys = new ApiKeyStore(environmentConfig());
 const preferences = new PreferenceStore();
 let pendingMessage: string | undefined;
+let clearGeneration = 0;
+let clearedAtMemory = "";
 
 function plannerFor(task?: string, realMode = false, selectedProfile?: any, roundSummary?: string): Planner {
   const config = apiKeys.config();
@@ -53,6 +55,10 @@ const service = new ConciergeService({
     const selectedProfile = request?.profile ?? request?.resume?.state?.profile ?? (real ? REAL_STORE_PROFILE : undefined);
     const taskContext = request?.taskContext ?? request?.task ?? request?.resume?.state?.taskContext;
     let planner: Planner = plannerFor(taskContext, real, selectedProfile, request?.roundSummary);
+    if (request?.followUp && !apiKeys.config()) planner = new ScriptedPlanner([
+      { type: "search", domain: real ? "wearetala.myshopify.com" : "mock.shop", query: request.adjustment ?? taskContext ?? "adjustment", reason: "Search for the requested adjustment" },
+      { type: "prepare_checkout", domain: real ? "wearetala.myshopify.com" : "mock.shop", reason: "Only hand off if this round added a matching item" },
+    ]);
     if (request?.addSuggested && request?.resume) {
       const profile = real ? REAL_STORE_PROFILE : loadProfile();
       // Add to the store that already holds the cart, never a hard-coded one.
@@ -97,6 +103,7 @@ const service = new ConciergeService({
       planner, adapter, runsRoot, runDir: request?.resume?.runDir,
       profile: selectedProfile ?? (real ? REAL_STORE_PROFILE : undefined), taskContext,
       previousCart: request?.previousCart,
+      followUp: request?.followUp, followUpFrom: request?.followUpFrom, adjustment: request?.adjustment, mode: real ? "real" : "mock",
       resumeAfterUnlock: Boolean(request?.resume && !request?.followUp && !request?.addSuggested && !request?.switchTo && !request?.recheck), resumeFrom: request?.resume?.state,
       slowMs: Number(process.env.SLOW_MS ?? 0),
       onState: (s) => { if (s.checkoutUrl) handoffs.set(runner.runDir, s.checkoutUrl); void broadcast(); if (pendingMessage && (s.status === "waiting_for_human" || s.status === "stopped")) setTimeout(() => void drainPending(), 0); },
@@ -142,12 +149,15 @@ async function snapshot() {
     : undefined;
   const full = latest.runDir ? handoffs.get(latest.runDir) : undefined;
   const state = full && latest.state ? { ...latest.state, checkoutUrl: full } : latest.state;
-  return { running: service.isRunning(), recoverable: !service.isRunning() && latest.state?.status === "running", key: apiKeys.status(), preferences: preferences.get(), queuedMessage: pendingMessage, caps: { usd: loadPricing().taskLimitUsd, token: loadPricing().taskTokenLimit }, ...latest, state, stopReport };
+  return { running: service.isRunning(), emergencyStop: existsSync(join(runsRoot, "STOP")), recoverable: !service.isRunning() && latest.state?.status === "running", key: apiKeys.status(), preferences: preferences.get(), queuedMessage: pendingMessage, caps: { usd: loadPricing().taskLimitUsd, token: loadPricing().taskTokenLimit }, ...latest, state, stopReport };
 }
 async function latestRun(): Promise<{ runDir?: string; state?: any; timeline: any[] }> {
+  const clearedOnDisk = await readFile(join(runsRoot, "CLEARED_AT"), "utf8").then((text) => text.trim()).catch(() => "");
+  const clearedAt = clearedOnDisk > clearedAtMemory ? clearedOnDisk : clearedAtMemory;
   const names = (await readdir(runsRoot, { withFileTypes: true }).catch(() => []))
     .filter((entry) => entry.isDirectory() && /^\d{4}-\d{2}-\d{2}T/.test(entry.name))
     .map((entry) => entry.name)
+    .filter((name) => !clearedAt || name > clearedAt)
     .sort();
   const name = names.at(-1);
   if (!name) return { timeline: [] };
@@ -167,6 +177,10 @@ async function drainPending(): Promise<void> {
   await broadcast();
 }
 function json(response: ServerResponse, status: number, value: unknown): void { response.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); response.end(JSON.stringify(value)); }
+function cartWithTitles(state: any): unknown[] {
+  const products = new Map(((state?.candidates ?? []) as Array<{ id?: string; title?: string }>).map((product) => [product.id, product.title]));
+  return ((state?.cartSnapshot ?? []) as Array<Record<string, unknown>>).map((line) => ({ ...line, title: line.title ?? products.get(String(line.productId)) }));
+}
 
 const port = Number(process.env.PORT ?? 3000);
 /**
@@ -214,6 +228,16 @@ const server = createServer(async (request, response) => {
       try { const saved = preferences.set(await readJsonBody(request)); await broadcast(); return json(response, 200, { preferences: saved }); }
       catch (error) { return json(response, 400, { error: error instanceof Error ? error.message : "Invalid preferences." }); }
     }
+    if (request.method === "POST" && url.pathname === "/api/start-over") {
+      if (service.isRunning()) return json(response, 409, { accepted: false, reason: "Stop the run first" });
+      pendingMessage = undefined;
+      clearGeneration += 1;
+      clearedAtMemory = new Date().toISOString().replace(/[:.]/g, "-");
+      await mkdir(runsRoot, { recursive: true });
+      await writeFile(join(runsRoot, "CLEARED_AT"), clearedAtMemory, "utf8");
+      await broadcast();
+      return json(response, 200, { cleared: true });
+    }
     if (request.method === "POST" && url.pathname === "/api/key/test") {
       return json(response, 200, await apiKeys.test());
     }
@@ -226,24 +250,24 @@ const server = createServer(async (request, response) => {
       const body = await readJsonBody(request); const task = typeof body.task === "string" ? body.task.trim() : "";
       const profile = body.useDemo ? (body.mode === "real" ? REAL_STORE_PROFILE : mockProfile()) : preferences.get();
       if (!profile) return json(response, 400, { accepted: false, reason: "Set your preferences or choose Alex's example first." });
-      const latest = await latestRun();
-      const result = await service.startRun({ task, taskContext: task, profile, previousCart: latest.state?.cartSnapshot ?? [], mode: body.mode === "real" ? "real" : "mock" }); await broadcast(); return json(response, result.accepted ? 202 : 409, result);
+      const generation = clearGeneration; let latest = await latestRun(); if (generation !== clearGeneration) latest = await latestRun();
+      const result = await service.startRun({ task, taskContext: task, profile, previousCart: cartWithTitles(latest.state), mode: body.mode === "real" ? "real" : "mock" }); await broadcast(); return json(response, result.accepted ? 202 : 409, result);
     }
     if (request.method === "POST" && url.pathname === "/api/follow-up") {
       if (service.isRunning()) return json(response, 409, { accepted: false, reason: "I'll use that after this round." });
       const body = await readJsonBody(request); const addition = typeof body.message === "string" ? body.message.trim() : "";
-      const latest = await latestRun(); const state = latest.state;
+      const generation = clearGeneration; let latest = await latestRun(); if (generation !== clearGeneration) latest = await latestRun(); const state = latest.state;
       if (!addition || !state?.taskContext) return json(response, 400, { accepted: false, reason: "Tell me what to change after a completed task." });
-      const result = await service.startFollowUp(state, addition, latest.runDir);
+      const result = await service.startFollowUp({ ...state, cartSnapshot: cartWithTitles(state) }, addition, latest.runDir);
       await broadcast(); return json(response, result.accepted ? 202 : 409, result);
     }
     if (request.method === "POST" && url.pathname === "/api/stop") { if (!service.isRunning()) return json(response, 409, { stopped: false, reason: "No task is currently running" }); await setStop(runsRoot); await broadcast(); return json(response, 202, { stopped: true }); }
     if (request.method === "POST" && url.pathname === "/api/message") {
       const body = await readJsonBody(request); const message = typeof body.message === "string" ? body.message.trim() : "";
       if (!message) return json(response, 400, { accepted: false, reason: "Write a message first." });
-      if (!service.isRunning()) return json(response, 409, { accepted: false, reason: "This round has finished; send it as a follow-up." });
+      if (!service.isRunning()) return json(response, 409, { accepted: false, reason: "Use Adjust this result for a follow-up." });
       if (/^(stop|cancel|pause|emergency stop|停止|停下|急停)$/i.test(message)) { await setStop(runsRoot); await broadcast(); return json(response, 202, { accepted: true, stopped: true }); }
-      pendingMessage = message; await broadcast(); return json(response, 202, { accepted: true, queued: true, message: "I'll use that after this round." });
+      return json(response, 409, { accepted: false, reason: "Use Stop for the current run, then start a new task or adjust the result." });
     }
     if (request.method === "POST" && url.pathname === "/api/unlock") {
       if (service.isRunning()) return json(response, 409, { accepted: false, reason: "Current task has not stopped yet" });

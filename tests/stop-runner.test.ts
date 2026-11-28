@@ -104,6 +104,79 @@ test("a fresh task can inspect an old cart without inheriting its verified run s
   assert.deepEqual(state.previousCart, previous.cartSnapshot);
 });
 
+test("a follow-up cannot hand off the old cart when this run added nothing", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-follow-up-empty-"));
+  const previousCart = [{ productId: "old", title: "Women's T-shirt", variantId: "old-v", quantity: 1, unitPrice: 40, currency: "CAD" }];
+  const inner = MockShopAdapter.forTest({ cartLines: previousCart as any });
+  const adapter = {
+    id: inner.id, channelLabel: inner.channelLabel, cartRef: () => inner.cartRef(), restoreCart: (ref: any) => inner.restoreCart(ref),
+    execute: (action: any, signal?: AbortSignal, mark?: () => void) => action.type === "search"
+      ? Promise.resolve({ summary: "No matching products", data: [], apiCalls: 0, estimatedUsd: 0 })
+      : inner.execute(action, signal, mark),
+    verifyAndRepair: (expected: any, signal?: AbortSignal, mark?: () => void) => inner.verifyAndRepair(expected, signal, mark),
+    readCart: (signal?: AbortSignal) => inner.readCart(signal), prepareCheckout: (signal?: AbortSignal) => inner.prepareCheckout(signal),
+  };
+  const planner = new ScriptedPlanner([
+    { type: "search", site: "mock.shop", domain: "mock.shop", query: "lighter colour", reason: "look for the requested adjustment" },
+    { type: "prepare_checkout", site: "mock.shop", domain: "mock.shop", reason: "hand off whatever is there" },
+  ]);
+  const runner = new Runner({
+    planner, adapter, runsRoot: root,
+    taskContext: "Find a T-shirt\nAdditional request: a lighter colour", previousCart,
+    followUp: true, adjustment: "a lighter colour",
+  });
+  const state = await runner.run();
+  assert.equal(state.status, "stopped");
+  assert.equal(state.checkoutUrl, undefined);
+  assert.match(state.lastDecision ?? "", /Couldn't find a lighter colour on these shops\. Your cart is unchanged: Women's T-shirt\./);
+  const audit = (await readFile(join(runner.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map((line) => JSON.parse(line));
+  assert.equal(audit.some((entry) => entry.action === "prepare_checkout" && entry.gate === "allow"), false);
+});
+
+test("follow-up no-result handling never masks an emergency stop", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-follow-up-stop-priority-"));
+  const runner = new Runner({
+    planner: { async next() { await writeFile(join(root, "STOP"), String(Date.now()), "utf8"); return { type: "prepare_checkout" as const, domain: "mock.shop", reason: "handoff" }; } },
+    adapter: MockShopAdapter.forTest({}), runsRoot: root, previousCart: [{ title: "Women's T-shirt" }],
+    followUp: true, adjustment: "a lighter colour",
+  });
+  const state = await runner.run();
+  assert.match(state.lastDecision ?? "", /Emergency stop is on/);
+  assert.doesNotMatch(state.lastDecision ?? "", /Couldn't find/);
+});
+
+test("a proactive follow-up stop uses the unchanged-cart result, including a Chinese adjustment", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-follow-up-proactive-stop-"));
+  const runner = new Runner({
+    planner: new ScriptedPlanner([{ type: "stop", domain: "mock.shop", reason: "No matching candidate" }]), adapter: MockShopAdapter.forTest({}), runsRoot: root,
+    previousCart: [{ title: "Women's T-shirt" }], followUp: true, adjustment: "浅一点",
+  });
+  const state = await runner.run();
+  assert.equal(state.lastDecision, "Couldn't find 浅一点 on these shops. Your cart is unchanged: Women's T-shirt.");
+});
+
+test("unlock cannot attach an ACTIVE_CART owned by a different run", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-active-cart-owner-"));
+  const oldLine = { productId: "old", variantId: "old-v", quantity: 1, unitPrice: 40, currency: "CAD" };
+  await writeFile(join(root, "ACTIVE_CART.json"), JSON.stringify({ cartId: "old-cart", expectedLine: oldLine, runDir: join(root, "old-run") }), "utf8");
+  const newRun = join(root, "new-run");
+  const resumeFrom = { step: 1, status: "stopped" as const, stopped: true, cartSnapshot: [], candidates: [], dataIssues: [], cumulativeCost: { modelTokens: 0, upstreamApiCalls: 0, estimatedUsd: 0 } };
+  const runner = new Runner({ planner: new ScriptedPlanner([{ type: "stop", domain: "mock.shop", reason: "done" }]), adapter: MockShopAdapter.forTest({}), runsRoot: root, runDir: newRun, resumeFrom, resumeAfterUnlock: true });
+  const state = await runner.run();
+  assert.deepEqual(state.cartSnapshot, []);
+});
+
+test("unlock keeps follow-up no-result protection for the same run", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-follow-up-unlock-"));
+  const runDir = join(root, "follow-up-run");
+  const previousCart = [{ title: "Women's T-shirt" }];
+  const resumeFrom = { step: 2, status: "stopped" as const, stopped: true, cartSnapshot: [], candidates: [], dataIssues: [], previousCart, followUp: true, adjustment: "浅一点", addedThisRun: false, cumulativeCost: { modelTokens: 0, upstreamApiCalls: 0, estimatedUsd: 0 } };
+  const runner = new Runner({ planner: new ScriptedPlanner([{ type: "prepare_checkout", domain: "mock.shop", reason: "handoff" }]), adapter: MockShopAdapter.forTest({}), runsRoot: root, runDir, resumeFrom });
+  const state = await runner.run();
+  assert.equal(state.checkoutUrl, undefined);
+  assert.equal(state.lastDecision, "Couldn't find 浅一点 on these shops. Your cart is unchanged: Women's T-shirt.");
+});
+
 test("data issues are stored locally, audited, and included in the stop report", async () => {
   const root = await mkdtemp(join(tmpdir(), "concierge-data-issue-"));
   const planner = new ScriptedPlanner([
