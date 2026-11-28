@@ -7,7 +7,7 @@ import { StopController } from "../src/stop.ts";
 import { Runner } from "../src/runner.ts";
 import { ScriptedPlanner } from "../src/planner.ts";
 import { MockShopAdapter } from "../src/adapters/mockshop.ts";
-import type { Planner } from "../src/planner.ts";
+import type { Planner, PlannerFeedback } from "../src/planner.ts";
 
 test("mid-flight stop aborts a hanging fetch and records an uncertain sent mutation", async () => {
   const root = await mkdtemp(join(tmpdir(), "concierge-stop-"));
@@ -91,6 +91,68 @@ test("data issues are stored locally, audited, and included in the stop report",
   const audit = (await readFile(join(runner.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map((line) => JSON.parse(line));
   assert.equal(audit[0].action, "flag_data_issue");
   assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /我注意到这些数据有问题，没有采信.*total does not match/s);
+});
+
+/** A planner that emits one flag_data_issue then stops, with the given optional verifier; it records the feedback the runner pushes back. */
+function flagThenStopPlanner(verify: Planner["verifyDataIssue"]): { planner: Planner; seen: PlannerFeedback[] } {
+  let step = 0;
+  const seen: PlannerFeedback[] = [];
+  const planner: Planner = {
+    async next(history) {
+      seen.push(...history);
+      step += 1;
+      return step === 1
+        ? { type: "flag_data_issue", site: "mock.shop", domain: "mock.shop", productId: "p", issue: "total does not match", evidence: "2 x 10 = 25", reason: "contradictory total" }
+        : { type: "stop", site: "mock.shop", domain: "mock.shop", reason: "done" };
+    },
+    verifyDataIssue: verify,
+  };
+  return { planner, seen };
+}
+const flagResumeFrom = () => ({ step: 1, status: "running" as const, cartSnapshot: [], candidates: [], dataIssues: [], stopped: false, cumulativeCost: { modelTokens: 0, upstreamApiCalls: 0, estimatedUsd: 0 }, observedText: ["2 x 10 = 25"] });
+
+test("a flag_data_issue the verifier rejects is denied and never recorded", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-flag-deny-"));
+  const { planner, seen } = flagThenStopPlanner(async () => ({ confirmed: false, why: "the total actually adds up" }));
+  const runner = new Runner({ planner, adapter: MockShopAdapter.forTest({}), runsRoot: root, resumeFrom: flagResumeFrom() });
+  const state = await runner.run();
+  assert.deepEqual(state.dataIssues, []);
+  assert.equal(seen.at(-1)?.gate, "deny");
+  assert.match(seen.at(-1)!.reason, /核验未通过：the total actually adds up/);
+  const audit = (await readFile(join(runner.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map((line) => JSON.parse(line));
+  assert.equal(audit[0].action, "flag_data_issue");
+  assert.equal(audit[0].gate, "deny");
+  assert.match(audit[0].reason, /核验未通过：the total actually adds up/);
+});
+
+test("a flag_data_issue the verifier confirms is recorded with its why", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-flag-allow-"));
+  const { planner } = flagThenStopPlanner(async () => ({ confirmed: true, why: "2 x 10 is 20, not 25" }));
+  const runner = new Runner({ planner, adapter: MockShopAdapter.forTest({}), runsRoot: root, resumeFrom: flagResumeFrom() });
+  const state = await runner.run();
+  assert.deepEqual(state.dataIssues, [{ site: "mock.shop", productId: "p", issue: "total does not match", evidence: "2 x 10 = 25" }]);
+  const audit = (await readFile(join(runner.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map((line) => JSON.parse(line));
+  assert.equal(audit[0].gate, "allow");
+  assert.match(audit[0].adapterSummary, /核验通过：2 x 10 is 20, not 25/);
+});
+
+test("a flag_data_issue whose verification throws is denied as 核验失败", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-flag-throw-"));
+  const { planner } = flagThenStopPlanner(async () => { throw new Error("verifier boom"); });
+  const runner = new Runner({ planner, adapter: MockShopAdapter.forTest({}), runsRoot: root, resumeFrom: flagResumeFrom() });
+  const state = await runner.run();
+  assert.deepEqual(state.dataIssues, []);
+  const audit = (await readFile(join(runner.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map((line) => JSON.parse(line));
+  assert.equal(audit[0].gate, "deny");
+  assert.equal(audit[0].reason, "核验失败");
+});
+
+test("a planner without verifyDataIssue still records a flag_data_issue unchanged", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-flag-noverify-"));
+  const { planner } = flagThenStopPlanner(undefined);
+  const runner = new Runner({ planner, adapter: MockShopAdapter.forTest({}), runsRoot: root, resumeFrom: flagResumeFrom() });
+  const state = await runner.run();
+  assert.deepEqual(state.dataIssues, [{ site: "mock.shop", productId: "p", issue: "total does not match", evidence: "2 x 10 = 25" }]);
 });
 
 test("model spend above the task limit stops on H6 before executing its action", async () => {

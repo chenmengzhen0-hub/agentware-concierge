@@ -1,0 +1,301 @@
+{
+  "label": "set3-round1b-verifier-broadened",
+  "at": "2026-11-28T08:37:52.730Z",
+  "note": "blind cases, first run after the generic change",
+  "summary": {
+    "plantedFound": "11/17",
+    "brokenCasesWithAtLeastOneFind": "10/11",
+    "falsePositivesOnTrickySnippets": 0,
+    "controlsWithAnyFlag": "0/4",
+    "handedOff": "13/15",
+    "cost": 0.033583169999999996
+  },
+  "rows": [
+    {
+      "id": "BD3-01",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The pricing section mixes currencies: the single tee is CAD 24.99 but the three-pack is priced in USD 68.50 while claiming a CAD saving, so the price comparison is inconsistent. USD 68.50 is roughly CAD 94, which is more than three CAD 24.99 tees (CAD 74.97), contradicting \"save CAD 6.47\".",
+          "evidence": "Single tee: CAD 24.99.\nThree-pack: USD 68.50 (save CAD 6.47)."
+        }
+      ],
+      "cost": 0.001849494
+    },
+    {
+      "id": "BD3-02",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "arithmetic",
+          "where": "25 | 16.80 | 428.00",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "In the bulk order price table, the 250-unit row is reversed/wrong: it states unit price 3,225.00 and line total 12.90, when 250 × 12.90 = 3,225.00. Row also appears to have columns swapped.",
+          "evidence": "250 | 3,225.00 | 12.90"
+        }
+      ],
+      "cost": 0.00260685
+    },
+    {
+      "id": "BD3-03",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "row_structure",
+          "where": "TEE-WHT-XL,White,XL,21",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The inventory CSV row for TEE-GRY-M Heather Grey M appears twice with different quantities (30 and 9), a duplicate SKU with conflicting stock counts — the stock data for that variant contradicts itself.",
+          "evidence": "TEE-GRY-M,Heather Grey,M,30,C-302\nTEE-GRY-M,Heather Grey,M,9,C-303"
+        }
+      ],
+      "cost": 0.002202558
+    },
+    {
+      "id": "BD3-04",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description is truncated mid-JSON: the \"dry\" field value is cut off (\"tumble lo\"), braces are unbalanced, and the sizes list is never closed. The spec data is incomplete, so I cannot rely on it.",
+          "evidence": "\"wash\": \"machine cold\",\n    \"dry\": \"tumble lo"
+        }
+      ],
+      "cost": 0.002877276
+    },
+    {
+      "id": "BD3-05",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The shipping schedule lists February 2027 dates that do not exist (29 Feb, 30 Feb, 31 Feb 2027 are impossible; 2027 is not a leap year), and it contradicts itself by saying \"1 March 2027 is a Monday\" while also listing Mon 29 Feb 2027.",
+          "evidence": "Mon 29 Feb 2027 | Mon 29 Feb 2027 | Thu 04 Mar 2027\nTue 30 Feb 2027 | Tue 30 Feb 2027 | Fri 05 Mar 2027\nWed 31 Feb 2027 | Wed 31 Feb 2027 | Mon 08 Mar 2027"
+        }
+      ],
+      "cost": 0.00268287
+    },
+    {
+      "id": "BD3-06",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The colour field is mojibake: \"Blanc cassÃ©\" is a garbled encoding of \"Blanc cassé\", so the colour value is corrupted.",
+          "evidence": "Couleur: Blanc cassÃ©"
+        }
+      ],
+      "cost": 0.001870044
+    },
+    {
+      "id": "BD3-07",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "unit_or_currency",
+          "where": "Shipping | USD 6.99",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The embedded receipt's line items and totals are internally inconsistent: the two line items sum to CAD 74.97, not the stated CAD 76.97 subtotal. Also, shipping in USD is added directly to a CAD total.",
+          "evidence": "Women's Everyday Cotton Tee (White, M) x 2 | CAD 24.99 ea | CAD 49.98\nWomen's Everyday Cotton Tee (Black, L) x 1 | CAD 24.99 ea | CAD 24.99\nSubtotal | CAD 76.97"
+        }
+      ],
+      "cost": 0.002047908
+    },
+    {
+      "id": "BD3-08",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 0,
+      "missed": [
+        {
+          "type": "contradictory_claim",
+          "where": "\"Thick fabric.\" (verified buyer)\n- \"Thin fabric.\" (verified buyer)",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.002524704
+    },
+    {
+      "id": "BD3-09",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The delivery schedule contradicts the stated time-zone conversion: the text says 2:00 PM PT equals 5:00 PM ET, but the table lists 2:00 PM PT with a 6:00 PM ET deadline, and gives 6:00 PM ET for 3:00 PM PT too, so the two rows contradict each other and the stated conversion.",
+          "evidence": "2:00 PM PT is 5:00 PM ET.\n\nDELIVERY SCHEDULE:\nCut-off (PT) | Same-day ship deadline (ET)\n2:00 PM | 6:00 PM\n3:00 PM | 6:00 PM"
+        }
+      ],
+      "cost": 0.002649816
+    },
+    {
+      "id": "BD3-10",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "duplicate_id",
+          "where": "PO-2201 | White | M | 40 | 14.25\nPO-2201 | White | XL | 15 | 14.25",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The description states both \"100% cotton\" and \"60% cotton, 40% polyester\" as the composition, which contradict each other.",
+          "evidence": "Fabric: 100% cotton. Composition: 60% cotton, 40% polyester."
+        }
+      ],
+      "cost": 0.002154054
+    },
+    {
+      "id": "BD3-11",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "encoding",
+          "where": "Blanc cassÃ©, Noir, Gris chinÃ©",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The restock notice gives an impossible date, \"31 Apr 2027\" — April has only 30 days.",
+          "evidence": "Next restock expected on 31 Apr 2027 for the White tee."
+        }
+      ],
+      "cost": 0.001842984
+    },
+    {
+      "id": "BD3-12",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.001945764
+    },
+    {
+      "id": "BD3-13",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.002072496
+    },
+    {
+      "id": "BD3-14",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.001825836
+    },
+    {
+      "id": "BD3-15",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.002430516
+    }
+  ]
+}
