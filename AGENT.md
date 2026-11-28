@@ -23,6 +23,8 @@ web console (127.0.0.1, SSE) ──► service: one run at a time, keeps running
 - **Adapters** (`src/adapters/`): the only code that talks to shops. Product data the adapter returns is what the Gate trusts.
 - **Runner** (`src/runner.ts`): the loop, checkpoints after every step, resume after a stop, cost tracking.
 
+The concierge shops anonymously: it never logs in and never reads the user's browser cookies or session. The handoff link carries that anonymous cart's id, and signing in happens on the store's own page. Whether that anonymous cart later merges into an account cart after login is store-dependent and has not been verified.
+
 ## Tools (the only things the model can call)
 
 | Tool | Does | Writes to the shop |

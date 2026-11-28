@@ -26,7 +26,27 @@ export function handoffAllowed(url: string, hosts: string[]): boolean {
   } catch { return false; }
 }
 /** What the adapter actually returned for a product (inspect). The planner's own claims are never trusted. */
-export interface ObservedProduct { attributes: string[]; variants: Array<{ id: string; available: boolean; price: number; currency: string }> }
+export interface ObservedProduct { attributes: string[]; variants: Array<{ id: string; available: boolean; price: number; currency: string; title?: string }> }
+
+/**
+ * Whether an inspected product could actually be bought under the hard constraints (required /
+ * avoided preferences, in-stock budget-currency variant, per-item budget). Used to split
+ * "Other options I considered" (passed) from "Ruled out" (failed), without touching the cart.
+ */
+export type CandidateVerdict =
+  | { pass: true; variant: { id: string; price: number; currency: string } }
+  | { pass: false; reason: string };
+export function candidateVerdict(product: ObservedProduct, profile: { required: string[]; avoided: string[]; currency: string; perItemMax: number }): CandidateVerdict {
+  const attrs = product.attributes.map((value) => value.toLowerCase());
+  const missing = profile.required.find((value) => !attrs.some((attr) => hasTerm(attr, value)));
+  if (missing) return { pass: false, reason: `its verified data never shows "${missing}"` };
+  const avoided = profile.avoided.find((value) => attrs.some((attr) => hasTerm(attr, value)));
+  if (avoided) return { pass: false, reason: `you avoid ${avoided}` };
+  const variant = product.variants.find((value) => value.available && value.currency === profile.currency);
+  if (!variant) return { pass: false, reason: `no in-stock ${profile.currency} variant` };
+  if (variant.price > profile.perItemMax) return { pass: false, reason: `priced ${variant.currency} ${variant.price} — over your ${profile.perItemMax} per-item budget` };
+  return { pass: true, variant: { id: variant.id, price: variant.price, currency: variant.currency } };
+}
 export interface GateState { stopped: boolean; step: number; verifyFailures: Record<string, number>; cartTotal: number; perItemMax: number; cartMax: number; currency: string; required: string[]; avoided: string[]; observed: Record<string, ObservedProduct>; inCart?: string[]; cartUnverified?: boolean; suggestions?: string[] }
 export type GateResult = { kind: "allow" } | { kind: "deny"; reason: string } | { kind: "stop"; hardline: string; reason: string };
 
@@ -60,6 +80,17 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
       state, policy,
     ).kind === "allow");
     if (!buyable) return { kind: "deny", reason: `建议的商品没有一个变体能通过偏好和预算检查，不建议` };
+    return { kind: "allow" };
+  }
+  // remove_cart is human-only: it is not in the model's tool schema, so the planner can never emit
+  // it. It only removes lines from the anonymous cart the person already owns; the domain is still
+  // allowlisted above.
+  if (action.type === "remove_cart") {
+    if (action.pageState && action.pageState !== "normal") {
+      const [hardline, reason] = PAGE_HARDLINES[action.pageState]!;
+      return { kind: "stop", hardline, reason };
+    }
+    if (!action.lineIds?.length) return { kind: "deny", reason: "remove_cart 需要至少一个购物车行 id" };
     return { kind: "allow" };
   }
   if (!site.allowedActions.includes(action.type)) return { kind: "deny", reason: `站点未授权动作 ${action.type}` };

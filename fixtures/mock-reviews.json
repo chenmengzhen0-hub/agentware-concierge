@@ -1,9 +1,24 @@
 {
-  "_note": "固定演示数据；不是 mock.shop 的真实评论",
-  "sampleCount": 3,
+  "_note": "Fixed DEMO DATA — not real mock.shop reviews. Always shown to the user as 'demo reviews'. Numbers are computed from this list by src/reviews.ts.",
+  "demoData": true,
   "reviews": [
-    { "rating": 5, "text": "面料柔软，日常穿舒服。" },
-    { "rating": 4, "text": "尺码正常，洗后保持得不错。" },
-    { "rating": 4, "text": "颜色和图片接近，版型宽松。" }
+    { "rating": 5, "text": "Soft, true to size and the green is exactly like the photo.", "date": "2026-10-02", "colour": "green", "reviewer": { "height": 160, "usualSize": "S", "boughtSize": "S" } },
+    { "rating": 4, "text": "Runs small — I sized up one and it fits well now.", "date": "2026-10-05", "colour": "green", "reviewer": { "height": 158, "usualSize": "S", "boughtSize": "M" } },
+    { "rating": 5, "text": "So soft and comfortable, no itching at all.", "date": "2026-10-08", "colour": "olive" },
+    { "rating": 3, "text": "A bit see-through in white, but fine with a cami underneath.", "date": "2026-10-11", "colour": "white", "reviewer": { "height": 163, "usualSize": "S", "boughtSize": "S" } },
+    { "rating": 4, "text": "True to size, washed twice and still soft.", "date": "2026-10-14", "colour": "ocean", "followUp": { "date": "2026-11-02", "text": "After 3 washes it still hasn't faded or pilled." } },
+    { "rating": 2, "text": "Shrank a full size after the first wash — order up.", "date": "2026-10-17", "colour": "green", "followUp": { "date": "2026-11-06", "text": "After two more washes it shrank again." } },
+    { "rating": 4, "text": "Fabric feels lovely and breathable for pilates.", "date": "2026-10-20", "colour": "purple", "reviewer": { "height": 162, "usualSize": "S", "boughtSize": "S" } },
+    { "rating": 5, "text": "Matches the picture exactly and the seams are flat, no scratchy labels.", "date": "2026-10-23", "colour": "red" },
+    { "rating": 3, "text": "Colour was darker than the photo, more navy than blue.", "date": "2026-10-26", "colour": "blue" },
+    { "rating": 4, "text": "Slightly loose fit but I like it relaxed.", "date": "2026-10-29", "colour": "green", "reviewer": { "height": 170, "usualSize": "M", "boughtSize": "M" } },
+    { "rating": 5, "text": "No static at all, which I worried about for autumn.", "date": "2026-11-01", "colour": "olive", "reviewer": { "height": 159, "usualSize": "S", "boughtSize": "S" } },
+    { "rating": 2, "text": "Static cling in the dry air — it clings to everything.", "date": "2026-11-04", "colour": "purple" },
+    { "rating": 4, "text": "True to size, soft after washing on cold.", "date": "2026-11-07", "colour": "green" },
+    { "rating": 3, "text": "Runs large — I normally wear S and this is baggy.", "date": "2026-11-10", "colour": "ocean", "reviewer": { "height": 161, "usualSize": "S", "boughtSize": "S" } },
+    { "rating": 5, "text": "Perfect fit, great everyday tee.", "date": "2026-11-13", "colour": "white", "reviewer": { "height": 164, "usualSize": "S", "boughtSize": "S" } },
+    { "rating": 4, "text": "Faded a little after a month but still wearable.", "date": "2026-11-16", "colour": "red" },
+    { "rating": 4, "text": "Itchy tag was easy to cut off; fabric is fine.", "date": "2026-11-19", "colour": "green" },
+    { "rating": 5, "text": "Soft, washable, no pilling after several washes.", "date": "2026-11-22", "colour": "ocean" }
   ]
 }

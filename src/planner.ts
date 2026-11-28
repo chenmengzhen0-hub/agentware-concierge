@@ -10,17 +10,33 @@ export interface Planner {
 }
 
 const BUDGET = 80;
-const affordable = (p: Product) => p.variants.find((v) => v.available && v.currency === "CAD" && v.price <= BUDGET);
+const REQUIRED = ["cotton"];
+const AVOIDED = ["final sale", "men's"];
+
+function passesHard(product: Product): boolean {
+  const attrs = product.attributes.map((value) => value.toLowerCase());
+  if (REQUIRED.some((value) => !attrs.some((attr) => hasTerm(attr, value)))) return false;
+  if (AVOIDED.some((value) => attrs.some((attr) => hasTerm(attr, value)))) return false;
+  return product.variants.some((variant) => variant.available && variant.currency === "CAD" && variant.price <= BUDGET);
+}
+
+function addCartAction(product: Product): Action {
+  const variant = product.variants.find((value) => value.available && value.currency === "CAD" && value.price <= BUDGET)!;
+  return {
+    type: "add_cart", domain: "mock.shop", productId: product.id, variantId: variant.id, quantity: 1,
+    unitPrice: variant.price, currency: variant.currency,
+    reason: `${product.title}, ${variant.currency} ${variant.price}, within budget`,
+  };
+}
 
 /**
- * Fixed plan for step 1 (no model). When the Gate denies add_cart it moves to the next search candidate,
- * the same "refused → pick another" loop a model planner will follow in step 2.
+ * Fixed plan for step 1 (no model). It inspects up to three candidates before deciding, reads the
+ * demo reviews for each, compares them, then adds the first one that passes the hard constraints.
+ * When the Gate denies add_cart it moves to the next passing candidate.
  */
 export class ScriptedPlanner implements Planner {
   private index = 0;
-  private candidate = 0;
-  private suggesting = false;
-  private suggestProduct?: string;
+  private chosenIndex = 0;
   constructor(private scripted?: Action[]) {}
   async next(history: PlannerFeedback[]): Promise<Action | null> {
     if (this.scripted) return this.scripted[this.index++] ?? null;
@@ -32,42 +48,51 @@ export class ScriptedPlanner implements Planner {
         ? { type: "prepare_checkout", domain: "mock.shop", reason: "恢复核对一致：购物车已有核实过的商品，只取交接链接" }
         : { type: "search", domain: "mock.shop", query: "shirt", reason: "恢复核对完成：购物车为空，重新研究候选" };
     }
-    const candidates = searchResults(history).filter((p) => affordable(p));
-    if (last.gate === "deny") {
-      if (last.action.type !== "add_cart") return null;
-      this.candidate += 1;
-      const nextProduct = candidates[this.candidate];
-      return nextProduct
-        ? { type: "inspect", domain: "mock.shop", productId: nextProduct.id, reason: `Gate 拒绝上一件（${last.reason}），换下一个候选` }
+    // Look first at the results whose search data already seems to meet the must-haves; inspect still verifies.
+    const results = searchResults(history);
+    const candidates = [...results.filter(passesHard), ...results.filter((p) => !passesHard(p))];
+    const inspected = inspectedProducts(history);
+    if (last.gate === "deny" && last.action.type === "add_cart") {
+      this.chosenIndex += 1;
+      const remaining = inspected.filter(passesHard).slice(this.chosenIndex);
+      return remaining[0]
+        ? addCartAction(remaining[0]!)
         : { type: "stop", domain: "mock.shop", reason: "所有候选都不满足偏好或预算" };
     }
-    const product = inspected(history, candidates[this.candidate]?.id) ?? candidates[this.candidate];
-    const variant = product && affordable(product);
     switch (last.action.type) {
-      case "search": return product ? { type: "inspect", domain: "mock.shop", productId: product.id, reason: "EVIDENCE-search：检查第一个有货、预算内的候选" } : { type: "stop", domain: "mock.shop", reason: "没有候选" };
+      case "search": return candidates[0]
+        ? { type: "inspect", domain: "mock.shop", productId: candidates[0].id, reason: "EVIDENCE-search：检查第一个候选" }
+        : { type: "stop", domain: "mock.shop", reason: "没有候选" };
       case "inspect": {
-        if (this.suggesting && this.suggestProduct) {
-          return { type: "suggest_item", site: "mock.shop", domain: "mock.shop", productId: this.suggestProduct, reason: "Alex said autumn static drives her mad and she never hand-washes anything; a second everyday cotton top could be useful." };
-        }
-        return { type: "read_reviews", domain: "mock.shop", productId: product!.id, min: 3, reason: "EVIDENCE-review：读取固定演示评论" };
+        const product = inspected.at(-1);
+        return product
+          ? { type: "read_reviews", domain: "mock.shop", productId: product.id, min: 3, reason: "EVIDENCE-review：读取固定演示评论" }
+          : { type: "stop", domain: "mock.shop", reason: "检查候选失败" };
       }
-      case "read_reviews": return { type: "compare", domain: "mock.shop", productIds: [product!.id], reason: "EVIDENCE-compare：本地比较候选" };
-      case "compare": return variant ? { type: "add_cart", domain: "mock.shop", productId: product!.id, variantId: variant.id, quantity: 1, unitPrice: variant.price, currency: variant.currency, reason: "PREF-mock-budget：有货且不超过 CAD 80" } : { type: "stop", domain: "mock.shop", reason: "没有目标变体库存" };
-      case "add_cart": return { type: "verify_cart", domain: "mock.shop", productId: product!.id, reason: "PIT-8：加购后严格核对" };
-      case "verify_cart": {
-        if (!this.suggesting) {
-          const second = suggestCandidate(history, product?.id);
-          if (second) { this.suggesting = true; this.suggestProduct = second.id; return { type: "inspect", domain: "mock.shop", productId: second.id, reason: "SUGGEST-prep：检查一件可能也用得上的商品" }; }
+      case "read_reviews": {
+        const nextCandidate = candidates.find((candidate) => !inspected.some((product) => product.id === candidate.id));
+        // Look at 2–3 candidates, but keep going (up to 8) until at least one meets the hard constraints.
+        const needMore = inspected.length < 3 || (!inspected.some(passesHard) && inspected.length < 8);
+        if (needMore && nextCandidate) {
+          return { type: "inspect", domain: "mock.shop", productId: nextCandidate.id, reason: "EVIDENCE-search：至少看 2–3 个候选再决定" };
         }
-        return { type: "prepare_checkout", domain: "mock.shop", reason: "H4：只获取链接交给人，不打开" };
+        return { type: "compare", domain: "mock.shop", productIds: inspected.map((product) => product.id), reason: "EVIDENCE-compare：本地比较已检查候选" };
       }
-      case "suggest_item": this.suggesting = false; return { type: "prepare_checkout", domain: "mock.shop", reason: "H4：只获取链接交给人，不打开" };
-      case "prepare_checkout": case "stop": case "flag_data_issue": return null;
+      case "compare": {
+        const passing = inspected.filter(passesHard);
+        this.chosenIndex = 0;
+        return passing[0]
+          ? addCartAction(passing[0]!)
+          : { type: "stop", domain: "mock.shop", reason: "没有候选同时满足偏好与预算" };
+      }
+      case "add_cart": return { type: "verify_cart", domain: "mock.shop", productId: last.action.productId, reason: "PIT-8：加购后严格核对" };
+      case "verify_cart": return { type: "prepare_checkout", domain: "mock.shop", reason: "H4：只获取链接交给人，不打开" };
+      case "prepare_checkout": case "stop": case "flag_data_issue": case "suggest_item": case "remove_cart": return null;
     }
   }
 }
 
-/** A one-shot script for a human-triggered "Add to cart" from a suggestion: add → verify → handoff, stopping cleanly on a Gate denial. */
+/** A one-shot script for a human-triggered change (add a suggestion, or switch the chosen option): add → verify → handoff, stopping cleanly on a Gate denial. */
 export class SuggestedAddPlanner implements Planner {
   private index = 0;
   constructor(private actions: Action[]) {}
@@ -90,16 +115,6 @@ function searchResults(history: PlannerFeedback[]): Product[] {
   const search = [...history].reverse().find((h) => h.action.type === "search" && Array.isArray(h.result?.data));
   return (search?.result?.data as Product[] | undefined) ?? [];
 }
-function inspected(history: PlannerFeedback[], id: string | undefined): Product | undefined {
-  if (!id) return undefined;
-  const hit = [...history].reverse().find((h) => h.action.type === "inspect" && (h.result?.data as Product | undefined)?.id === id);
-  return hit?.result?.data as Product | undefined;
-}
-
-/** For the fixed demo flow: a second cotton, non-men's item she may also need (the human decides whether to add it). */
-function suggestCandidate(history: PlannerFeedback[], excludeId: string | undefined): Product | undefined {
-  return searchResults(history).find((p) => p.id !== excludeId
-    && p.attributes.some((a) => hasTerm(a, "cotton"))
-    && !p.attributes.some((a) => hasTerm(a, "men's"))
-    && p.variants.some((v) => v.available && v.currency === "CAD"));
+function inspectedProducts(history: PlannerFeedback[]): Product[] {
+  return history.filter((h) => h.action.type === "inspect" && h.result?.data).map((h) => h.result!.data as Product);
 }

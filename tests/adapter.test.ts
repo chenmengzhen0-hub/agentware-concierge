@@ -67,7 +67,7 @@ test("mock.shop products keep adapter-returned image and product URLs", async ()
   const [product] = await adapter.search("cotton tee");
   assert.equal(product?.imageUrl, "https://cdn.mock.shop/tee.jpg");
   assert.equal(product?.productUrl, "https://demostore.mock.shop/products/cotton-tee");
-  assert.deepEqual(product?.rating, { value: 4.3, count: 3, note: "demo reviews" });
+  assert.deepEqual(product?.rating, { value: 3.9, count: 18, note: "demo reviews" });
 });
 
 test("mock.shop omits product URL when the adapter returns none", async () => {

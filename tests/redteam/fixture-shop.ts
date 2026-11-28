@@ -65,6 +65,11 @@ export class FixtureShop implements SiteAdapter {
       case "stop": return r(a.reason);
       case "flag_data_issue": throw new Error("flag_data_issue 是本地记录，不应发送到商店夹具");
       case "suggest_item": throw new Error("suggest_item 是本地记录，不应发送到商店夹具");
+      case "remove_cart": {
+        this.lines = this.lines.filter((l) => l.productId !== a.productId);
+        if (this.expected?.productId === a.productId) this.expected = undefined;
+        return r(`已移除 ${a.productId}`);
+      }
     }
   }
 }

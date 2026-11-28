@@ -12,7 +12,7 @@ Requirements: Node.js 22 or newer, internet access to `mock.shop`.
 git clone <this repo>
 cd agentware-concierge
 npm install
-npm test          # 42 offline tests, no network
+npm test          # offline unit tests, no network
 npm run demo      # one full order on mock.shop with the fixed planner
 ```
 
@@ -56,9 +56,15 @@ A typical mock.shop order takes about 9 model calls and costs well under one US 
 
 `npm run demo:real` searches two real UK stores, TALA and AYBL, through Shopify's official agent channel (Shop MCP, anonymous), compares one product from each, adds one item to a cart at one store, reads the cart back and stops at the store's own checkout link. Prices are shown as **item prices**, because no address is ever given, so shipping is unknown. Each run creates a real, unpaid cart at the merchant, so run it sparingly.
 
+## Login and the cart handoff
+
+The concierge builds an **anonymous** cart. It never logs in and never reads your browser cookies or session. The handoff link carries that anonymous cart's id, so opening it in your own browser shows exactly that cart. Signing in (or checking out as a guest) happens on the store's own page, not here. The cart is **not** the cart already saved on your account, and whether signing in later merges it into your account cart is up to the store — it has not been verified here.
+
+The handoff link is time-limited, but there is no official figure for TALA or AYBL. The Storefront Cart documentation's "expires within 30 days of last update" is about the Storefront Cart and does not apply to the Shop MCP `continue_url`. Account authorisation (UCP identity linking) is already supported by TALA and AYBL and is listed as Next.
+
 ## Limits (honest list)
 
-- mock.shop is a sandbox. Its catalogue is small and in CAD, and it has no reviews, so reviews in mock mode are fixed demo data (`fixtures/mock-reviews.json`).
+- mock.shop is a sandbox. Its catalogue is small and in CAD, and it has no real reviews, so reviews in mock mode are fixed demo data (`fixtures/mock-reviews.json`). The recommendation card shows a program-computed review summary (rating, topic counts, follow-ups, people of a similar build, cross-colour reviews) — never model-estimated numbers.
 - On real stores, reviews are only the rating summary from Shop MCP, labelled as a summary, not individual reviews.
 - The "uncertain in-flight call" path is covered by an offline test and by one real stop during a DeepSeek call (`traces/ds-midcall-emergency-stop`). A stop that lands mid cart-mutation on a real store has not been reproduced live.
 - DeepSeek prices in `policy/pricing.json` were read from the official page on 2026-11-28. Public holidays (off-peak in China) are not modelled; the cap always reserves at peak.
@@ -69,6 +75,8 @@ A typical mock.shop order takes about 9 model calls and costs well under one US 
 | Path | What |
 |---|---|
 | `src/gate.ts` | The Gate: pure function, one unit test per rule |
+| `src/reviews.ts` | Pure `summariseReviews`: topic counts, follow-ups, similar-build people, cross-colour reviews |
+| `src/recommendation.ts` | Pure recommendation-card data: deduped "why this one"/"not met", switchable options, ruled-out list |
 | `src/runner.ts` | Planner → Gate → adapter → audit loop, checkpoints, resume |
 | `src/stop.ts` | Emergency stop, in-flight cancellation, latency |
 | `src/deepseek.ts` | DeepSeek planner (OpenAI-format tool calls) |
