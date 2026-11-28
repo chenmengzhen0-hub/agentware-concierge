@@ -9,7 +9,7 @@ import { CostTracker } from "./cost.ts";
 import { computeChecks, formatChecks } from "./data-checks.ts";
 import { check, excerptsOf, foldWhitespace, handoffAllowed, PAGE_HARDLINES, productKey, type GatePolicy, type GateState, type ObservedProduct } from "./gate.ts";
 import type { Planner, PlannerFeedback } from "./planner.ts";
-import { calculateDeepSeekCost, loadPricing, SpendCapError, type ModelUsage } from "./pricing.ts";
+import { calculateModelCost, loadPricing, SpendCapError, type ModelUsage, type SpendReserve } from "./pricing.ts";
 import { buildRecommendation, type Recommendation } from "./recommendation.ts";
 import type { Review } from "./reviews.ts";
 import { StopController } from "./stop.ts";
@@ -33,6 +33,10 @@ export class Runner {
   private peakReserveUsd = 0;
   /** Worst-case cost of model requests already sent but not yet settled against their actual usage. */
   private pendingReserveUsd = 0;
+  /** Cumulative worst-case tokens reserved for models without a unit price (enforced via taskTokenLimit). */
+  private reservedTokens = 0;
+  /** Token ceilings of requests sent but not yet settled against their reported usage. */
+  private pendingTokens = 0;
   private stop: StopController;
   private gateState: GateState;
   private policy: GatePolicy;
@@ -106,10 +110,10 @@ export class Runner {
         let modelUsd = 0;
         const usage = this.options.planner.takeUsage?.();
         if (usage) {
-          const priced = calculateDeepSeekCost(usage);
+          const priced = calculateModelCost(this.modelName(), usage);
           modelTokens = priced.totalTokens;
           modelUsd = priced.usd;
-          this.state.cumulativeCost = this.cost.add({ modelTokens: priced.totalTokens, upstreamApiCalls: 1, estimatedUsd: priced.usd });
+          this.state.cumulativeCost = this.cost.add({ modelTokens: priced.totalTokens, upstreamApiCalls: 1, estimatedUsd: priced.usd, ...(priced.costUnknown ? { costUnknown: true } : {}) });
           const notice = this.options.planner.takeNotice?.();
           if (notice) {
             this.state.lastDecision = notice;
@@ -246,17 +250,28 @@ export class Runner {
       await this.checkpoint(); return this.state;
     } finally { this.stop.close(); }
   }
+  private modelName(): string { return this.options.planner.modelName?.() ?? "deepseek-flash"; }
+
   /**
-   * Called by the planner before every model request with that request's worst-case cost. The request is
-   * only sent if everything already spent (at the peak rate) plus everything still reserved plus this
-   * ceiling stays under the cap; otherwise it throws and nothing is sent.
+   * Called by the planner before every model request with that request's worst-case reservation. A priced
+   * model reserves at its peak rate and the request is only sent while the sum stays under the USD cap; an
+   * unpriced model reserves tokens and is capped by taskTokenLimit. Either way it throws before anything is sent.
    */
-  private reserveSpend(maxUsd: number): void {
-    const limit = loadPricing().taskLimitUsd;
-    if (this.peakReserveUsd + this.pendingReserveUsd + maxUsd > limit) {
-      throw new SpendCapError(`H6：发请求前按上限预留 $${maxUsd.toFixed(6)}，加上已用的 $${(this.peakReserveUsd + this.pendingReserveUsd).toFixed(6)} 会超过上限 $${limit.toFixed(2)}；请求没有发出`);
+  private reserveSpend(reserve: SpendReserve): void {
+    const pricing = loadPricing();
+    if (reserve.maxUsd != null) {
+      const limit = pricing.taskLimitUsd;
+      if (this.peakReserveUsd + this.pendingReserveUsd + reserve.maxUsd > limit) {
+        throw new SpendCapError(`H6：发请求前按上限预留 $${reserve.maxUsd.toFixed(6)}，加上已用的 $${(this.peakReserveUsd + this.pendingReserveUsd).toFixed(6)} 会超过上限 $${limit.toFixed(2)}；请求没有发出`);
+      }
+      this.pendingReserveUsd += reserve.maxUsd;
+    } else {
+      const limit = pricing.taskTokenLimit;
+      if (this.reservedTokens + this.pendingTokens + reserve.tokenCeiling > limit) {
+        throw new SpendCapError(`H6：该模型单价未知，按 token 上限预留 ${reserve.tokenCeiling}（请求字节数 + 64 + max_tokens），加上已用的 ${this.reservedTokens + this.pendingTokens} 会超过上限 ${limit}；请求没有发出`);
+      }
+      this.pendingTokens += reserve.tokenCeiling;
     }
-    this.pendingReserveUsd += maxUsd;
   }
 
   /**
@@ -264,15 +279,19 @@ export class Runner {
    * the API reported it, otherwise the whole reservation (a request that was sent may still be billed).
    */
   private settleSpend(usage: ModelUsage | undefined): void {
-    this.peakReserveUsd += usage ? calculateDeepSeekCost(usage, new Date(), loadPricing(), true).usd : this.pendingReserveUsd;
+    this.peakReserveUsd += usage ? calculateModelCost(this.modelName(), usage, new Date(), loadPricing(), true).usd : this.pendingReserveUsd;
     this.pendingReserveUsd = 0;
+    // Same for the token cap of an unpriced model: actual tokens when reported, else the whole reservation.
+    const reported = usage ? usage.promptTokens + usage.completionTokens : 0;
+    this.reservedTokens += usage && reported > 0 ? reported : this.pendingTokens;
+    this.pendingTokens = 0;
   }
 
   /** Bill one side call (verification or sweep); returns false when the H6 reservation is exceeded. */
   private billSideCall(usage: ModelUsage | undefined): boolean {
     if (usage) {
-      const priced = calculateDeepSeekCost(usage);
-      this.state.cumulativeCost = this.cost.add({ modelTokens: priced.totalTokens, upstreamApiCalls: 1, estimatedUsd: priced.usd });
+      const priced = calculateModelCost(this.modelName(), usage);
+      this.state.cumulativeCost = this.cost.add({ modelTokens: priced.totalTokens, upstreamApiCalls: 1, estimatedUsd: priced.usd, ...(priced.costUnknown ? { costUnknown: true } : {}) });
     }
     this.settleSpend(usage);
     return this.peakReserveUsd <= loadPricing().taskLimitUsd;
@@ -428,7 +447,9 @@ export class Runner {
   }
   private async halt(reason: string, hardline?: string): Promise<void> {
     this.state.status = "stopped"; this.state.stopped = true; this.state.lastDecision = reason; this.state.cartSnapshot = await this.options.adapter.readCart().catch(() => []);
-    await writeStopReport(this.runDir, { step: this.state.step, reason, hardline, completed: this.completed, cart: this.state.cartSnapshot as any[], uncertain: [...this.stop.uncertainActions(), ...(this.state.uncertain ?? [])], dataIssues: this.state.dataIssues, dataCheck: this.dataCheckNote(), latencyMs: this.stop.stopLatencyMs() }); await this.checkpoint();
+    // A stopped run says what it actually checked, never a bare "no contradictory data".
+    this.state.finalSummary ??= this.dataIssueSummary();
+    await writeStopReport(this.runDir, { step: this.state.step, reason, hardline, completed: this.completed, cart: this.state.cartSnapshot as any[], uncertain: [...this.stop.uncertainActions(), ...(this.state.uncertain ?? [])], dataIssues: this.state.dataIssues, dataCheck: this.dataCheckNote(), latencyMs: this.stop.stopLatencyMs(), cost: this.state.cumulativeCost }); await this.checkpoint();
   }
 }
 

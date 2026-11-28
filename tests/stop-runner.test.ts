@@ -247,17 +247,17 @@ test("a model request whose worst case would pass the cap is never sent (DeepSee
 
 test("a side call that fails after being sent counts its whole reservation, so the next request is refused", async () => {
   let step = 0;
-  let guard: ((maxUsd: number) => void) | undefined;
+  let guard: ((reserve: { maxUsd?: number; tokenCeiling: number }) => void) | undefined;
   const planner: Planner = {
     setSpendGuard(g) { guard = g; },
     async next() {
       step += 1;
-      guard!(0.01);
+      guard!({ maxUsd: 0.01, tokenCeiling: 0 });
       if (step === 1) return { type: "flag_data_issue", site: "mock.shop", domain: "mock.shop", productId: "p", issue: "total does not match", evidence: "2 x 10 = 25", reason: "contradictory total" };
-      guard!(0.08); // 0.01 + 0.15 (failed verifier, counted in full) + 0.01 + 0.08 > 0.20
+      guard!({ maxUsd: 0.08, tokenCeiling: 0 }); // 0.01 + 0.15 (failed verifier, counted in full) + 0.01 + 0.08 > 0.20
       return { type: "stop", site: "mock.shop", domain: "mock.shop", reason: "should not get here" };
     },
-    async verifyDataIssue() { guard!(0.15); throw new Error("timeout after send"); },
+    async verifyDataIssue() { guard!({ maxUsd: 0.15, tokenCeiling: 0 }); throw new Error("timeout after send"); },
   };
   const root = await mkdtemp(join(tmpdir(), "concierge-reserve-fail-"));
   const runner = new Runner({ planner, adapter: MockShopAdapter.forTest({}), runsRoot: root, resumeFrom: flagResumeFrom() });

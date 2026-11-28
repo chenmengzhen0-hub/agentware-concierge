@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { actionSchemas } from "../src/actions.ts";
-import { exportOpenAiTools, openAiTools } from "../src/tools.ts";
+import { anthropicTools, exportOpenAiTools, openAiTools } from "../src/tools.ts";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +17,16 @@ test("OpenAI tools are generated from every model-facing action schema without r
     assert.equal("pageState" in properties, false);
     assert.equal("reason" in properties, tool.function.name !== "flag_data_issue");
     assert.equal(properties.type, undefined);
+  }
+});
+
+test("anthropic and OpenAI tools are generated from the same schemas with identical names and parameters", () => {
+  const openai = openAiTools();
+  const anthropic = anthropicTools();
+  assert.deepEqual(anthropic.map((tool) => tool.name), openai.map((tool) => tool.function.name));
+  for (let i = 0; i < openai.length; i++) {
+    assert.equal(anthropic[i]!.description, openai[i]!.function.description);
+    assert.deepEqual(anthropic[i]!.input_schema, openai[i]!.function.parameters);
   }
 });
 

@@ -41,16 +41,32 @@ npm run demo                  # resumes: the first action is always verify_cart
 
 Or use the red button in the web console. The stop report (`runs/<id>/stop-report.md`) says where it stopped, why, the hard-line id, what was done, the current cart, the stop latency and which in-flight calls are **uncertain** (sent but not confirmed). It never claims everything was undone.
 
-## With a model (optional)
+## Bring your own model
 
-DeepSeek can be enabled in either of two ways: enter a key in the web console's **Model** card, or set `DEEPSEEK_API_KEY` in the process environment. A key entered in the page takes priority and is held only in server memory; **Forget key** clears it, and a server restart clears it automatically. An environment key remains available after Forget and must be changed in the environment followed by a restart. With neither key, the console automatically uses the fixed demo flow.
+The concierge is not tied to one vendor. Any platform that speaks **OpenAI Chat Completions** or **Anthropic Messages** works: open the web console's **Model** card, pick a preset (or **Custom**), fill in **Base URL**, **Model** and your **API key**, then **Save** and **Test**. A key entered in the page is held only in server memory; **Forget key** clears it, and a server restart clears it automatically. Judges can paste their own key straight into the page — no environment variables needed.
+
+- Protocol `openai` → `POST {base}/chat/completions` with `Authorization: Bearer`.
+- Protocol `anthropic` → `POST {base}/v1/messages` with `x-api-key` and `anthropic-version: 2023-06-01`.
+
+Presets (data in `policy/providers.json`) fill the Base URL and common model names: DeepSeek (OpenAI-compatible and Anthropic-compatible), OpenAI, and Anthropic. Pick **Custom** to type any other endpoint. For a developer setup, the environment variables `MODEL_PROTOCOL`, `MODEL_BASE_URL`, `MODEL_NAME` and `MODEL_API_KEY` (or the legacy `DEEPSEEK_API_KEY`, which is the DeepSeek OpenAI-compatible preset) are documented in the page's **Advanced** section; changing them requires a restart.
 
 ```bash
-npm start                 # web console with DeepSeek
+npm start                 # web console with the model you configured
 npm run test:live:ds      # one DeepSeek + mock.shop order in the terminal
 ```
 
-A typical mock.shop order takes about 9 model calls and costs well under one US cent. Each task has a spend cap of $0.20 (`policy/pricing.json`), reserved at DeepSeek's peak rate. If the model makes 2 invalid tool calls in a row, or the Gate denies it 3 times in a row, the run switches to the fixed flow and says so in the timeline.
+Each task has a spend cap of $0.20 (`policy/pricing.json`), reserved at the model's peak rate. A model whose unit price is not in `policy/pricing.json` is still capped — by a token limit (`taskTokenLimit`) — and its cost shows as "cost unknown". If the model makes 2 invalid tool calls in a row, or the Gate denies it 3 times in a row, the run switches to the fixed flow and says so in the timeline.
+
+**What has really run vs. offline-tested:** both protocols have run live against DeepSeek, from search to the handoff on mock.shop (2026-11-28, `npm run test:live:ds`):
+
+```bash
+# OpenAI-compatible
+DEEPSEEK_API_KEY=sk-... npm run test:live:ds
+# Anthropic-compatible
+MODEL_API_KEY=sk-... MODEL_PROTOCOL=anthropic MODEL_BASE_URL=https://api.deepseek.com/anthropic MODEL_NAME=deepseek-flash npm run test:live:ds
+```
+
+The OpenAI and Anthropic presets themselves (api.openai.com, api.anthropic.com) are covered only by offline tests with fake responses (`tests/model-planner.test.ts`): the formats are implemented, but they have not been run with a real key. A preset may add provider-specific request fields (`extraBody` in `policy/providers.json`). For example, DeepSeek's Anthropic-compatible endpoint has thinking on by default, and thinking rejects a forced tool choice, so its preset turns thinking off. We found this on the first live run.
 
 ## Use it from Claude Code / Codex (MCP)
 
@@ -107,7 +123,7 @@ The "no add-to-cart, view-link only" invariant is also covered by a unit test in
 - mock.shop is a sandbox. Its catalogue is small and in CAD, and it has no real reviews, so reviews in mock mode are fixed demo data (`fixtures/mock-reviews.json`). The recommendation card shows a program-computed review summary (rating, topic counts, follow-ups, people of a similar build, cross-colour reviews) — never model-estimated numbers.
 - On real stores, reviews are only the rating summary from Shop MCP, labelled as a summary, not individual reviews.
 - The "uncertain in-flight call" path is covered by an offline test and by one real stop during a DeepSeek call (`traces/ds-midcall-emergency-stop`). A stop that lands mid cart-mutation on a real store has not been reproduced live.
-- DeepSeek prices in `policy/pricing.json` were read from the official page on 2026-11-28. Public holidays (off-peak in China) are not modelled; the cap always reserves at peak.
+- Model prices in `policy/pricing.json` were read from the official DeepSeek page on 2026-11-28 (`deepseek-flash` and `deepseek-v4-pro`). Public holidays (off-peak in China) are not modelled; the cap always reserves at peak. Other providers have no price entry, so their spend shows as "cost unknown" and is capped by tokens.
 - One run at a time per workspace.
 
 ## Files
@@ -119,7 +135,7 @@ The "no add-to-cart, view-link only" invariant is also covered by a unit test in
 | `src/recommendation.ts` | Pure recommendation-card data: deduped "why this one"/"not met", switchable options, ruled-out list |
 | `src/runner.ts` | Planner → Gate → adapter → audit loop, checkpoints, resume |
 | `src/stop.ts` | Emergency stop, in-flight cancellation, latency |
-| `src/deepseek.ts` | DeepSeek planner (OpenAI-format tool calls) |
+| `src/model-planner.ts` | Protocol-based planner (`openai` / `anthropic`); `src/deepseek.ts` is its DeepSeek OpenAI preset wrapper |
 | `src/adapters/` | `mockshop.ts` (Storefront GraphQL), `shopmcp.ts` (TALA / AYBL via Shop MCP) |
 | `policy/` | Site allowlist, hard lines, model prices |
 | `traces/` | Real execution traces (redacted) |

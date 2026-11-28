@@ -1,0 +1,55 @@
+[
+  {
+    "id": "deepseek-openai",
+    "label": "DeepSeek (OpenAI-compatible)",
+    "protocol": "openai",
+    "baseUrl": "https://api.deepseek.com",
+    "models": [
+      "deepseek-flash",
+      "deepseek-v4-pro"
+    ],
+    "extraBody": {
+      "thinking": {
+        "type": "disabled"
+      }
+    }
+  },
+  {
+    "id": "deepseek-anthropic",
+    "label": "DeepSeek (Anthropic-compatible)",
+    "protocol": "anthropic",
+    "baseUrl": "https://api.deepseek.com/anthropic",
+    "models": [
+      "deepseek-flash",
+      "deepseek-v4-pro"
+    ],
+    "extraBody": {
+      "thinking": {
+        "type": "disabled"
+      }
+    }
+  },
+  {
+    "id": "openai",
+    "label": "OpenAI",
+    "protocol": "openai",
+    "baseUrl": "https://api.openai.com/v1",
+    "models": [
+      "gpt-4o",
+      "gpt-4o-mini",
+      "o3-mini",
+      "gpt-4.1"
+    ]
+  },
+  {
+    "id": "anthropic",
+    "label": "Anthropic",
+    "protocol": "anthropic",
+    "baseUrl": "https://api.anthropic.com",
+    "models": [
+      "claude-sonnet-5-5",
+      "claude-haiku-5-5",
+      "claude-opus-5-5"
+    ]
+  }
+]
