@@ -9,13 +9,15 @@ import { CostTracker } from "./cost.ts";
 import { check, handoffAllowed, PAGE_HARDLINES, type GatePolicy, type GateState, type ObservedProduct } from "./gate.ts";
 import type { Planner, PlannerFeedback } from "./planner.ts";
 import { calculateDeepSeekCost, loadPricing } from "./pricing.ts";
+import { buildRecommendation, type Recommendation } from "./recommendation.ts";
+import type { Review } from "./reviews.ts";
 import { StopController } from "./stop.ts";
 import type { Suggestion } from "./suggest.ts";
 
-export interface Profile { required: string[]; avoided: string[]; currency: string; perItemMax: number; cartMax: number; about?: string[] }
+export interface Profile { required: string[]; avoided: string[]; currency: string; perItemMax: number; cartMax: number; about?: string[]; heightCm?: number; usualSize?: string }
 export interface DataIssue { site?: string; productId?: string; issue: string; evidence: string }
 interface RunnerOptions { planner: Planner; adapter: SiteAdapter; runsRoot?: string; runDir?: string; policy?: GatePolicy; profile?: Profile; slowMs?: number; resumeAfterUnlock?: boolean; resumeFrom?: RunState; onState?: (state: RunState) => void }
-export interface RunState { step: number; status: "running" | "waiting_for_human" | "stopped" | "complete"; cartSnapshot: unknown[]; candidates: unknown[]; dataIssues: DataIssue[]; stopped: boolean; lastToolCall?: string; lastDecision?: string; finalSummary?: string; cumulativeCost: ReturnType<CostTracker["snapshot"]>; checkoutUrl?: string; cartRef?: CartRef; cartTotal?: number; observed?: Record<string, ObservedProduct>; uncertain?: string[]; suggestions?: Suggestion[]; notes?: ConciergeNotes; inCart?: string[] }
+export interface RunState { step: number; status: "running" | "waiting_for_human" | "stopped" | "complete"; cartSnapshot: unknown[]; candidates: unknown[]; dataIssues: DataIssue[]; stopped: boolean; lastToolCall?: string; lastDecision?: string; finalSummary?: string; cumulativeCost: ReturnType<CostTracker["snapshot"]>; checkoutUrl?: string; cartRef?: CartRef; cartTotal?: number; observed?: Record<string, ObservedProduct>; uncertain?: string[]; suggestions?: Suggestion[]; notes?: ConciergeNotes; inCart?: string[]; addCartReason?: string; handoffReason?: string; reviews?: Record<string, Review[]>; recommendation?: Recommendation }
 export class Runner {
   readonly runDir: string;
   private feedback: PlannerFeedback[] = [];
@@ -26,6 +28,13 @@ export class Runner {
   private gateState: GateState;
   private policy: GatePolicy;
   private about: string[] = [];
+  private heightCm?: number;
+  private usualSize?: string;
+  private chosenProductId?: string;
+  private chosenVariantId?: string;
+  private addCartReason?: string;
+  private handoffReason?: string;
+  private reviews: Record<string, Review[]> = {};
   private state: RunState = { step: 0, status: "running", cartSnapshot: [], candidates: [], dataIssues: [], stopped: false, cumulativeCost: { modelTokens: 0, upstreamApiCalls: 0, estimatedUsd: 0 } };
   constructor(private options: RunnerOptions) {
     const root = options.runsRoot ?? "runs"; this.runDir = options.runDir ?? join(root, new Date().toISOString().replace(/[:.]/g, "-"));
@@ -35,6 +44,8 @@ export class Runner {
     const profile = options.profile ?? loadProfile();
     const { about = [], ...gateProfile } = profile;
     this.about = about;
+    this.heightCm = profile.heightCm;
+    this.usualSize = profile.usualSize;
     this.gateState = { stopped: false, step: 1, verifyFailures: {}, cartTotal: 0, observed: {}, ...gateProfile };
     const previous = options.resumeFrom;
     if (previous) {
@@ -48,6 +59,12 @@ export class Runner {
       this.gateState.inCart = previous.inCart ?? previous.cartSnapshot?.map((line) => String((line as { variantId?: string }).variantId)).filter(Boolean) ?? [];
       this.gateState.cartUnverified = false;
       this.gateState.suggestions = (previous.suggestions ?? []).map((suggestion) => suggestion.productId);
+      const chosenLine = previous.cartRef?.expectedLine ?? (previous.cartSnapshot?.[0] as { productId?: string; variantId?: string } | undefined);
+      this.chosenProductId = chosenLine?.productId;
+      this.chosenVariantId = chosenLine?.variantId;
+      this.addCartReason = previous.addCartReason;
+      this.handoffReason = previous.handoffReason;
+      this.reviews = previous.reviews ?? {};
       this.state = { ...previous, dataIssues: previous.dataIssues ?? [], suggestions: previous.suggestions ?? [], status: "running", stopped: false, cumulativeCost: this.cost.snapshot() };
     }
   }
@@ -117,7 +134,7 @@ export class Runner {
         }
         let mutationSent = false;
         try {
-          const sentMutation = action.type === "add_cart";
+          const sentMutation = action.type === "add_cart" || action.type === "remove_cart";
           const result = await this.stop.runTracked(action.type, sentMutation, (signal, markSent) => this.options.adapter.execute(action, signal, () => { markSent(); mutationSent = true; }));
           const total = this.cost.add({ modelTokens: 0, upstreamApiCalls: result.apiCalls, estimatedUsd: result.estimatedUsd });
           await this.record(action, "allow", action.reason, result.summary, result.apiCalls, result.estimatedUsd, modelTokens, modelUsd);
@@ -135,7 +152,26 @@ export class Runner {
             this.gateState.observed[product.id] = { attributes: product.attributes, variants: product.variants };
             this.state.observed = this.gateState.observed;
           }
-          if (action.type === "add_cart") { this.gateState.cartTotal += action.unitPrice * action.quantity; this.state.cartTotal = this.gateState.cartTotal; this.gateState.inCart = [...(this.gateState.inCart ?? []), action.variantId]; this.gateState.cartUnverified = true; }
+          if (action.type === "read_reviews") {
+            const data = result.data as { productId?: string; reviews?: Review[] };
+            if (data.productId && Array.isArray(data.reviews)) this.reviews[data.productId] = data.reviews;
+            this.state.reviews = this.reviews;
+          }
+          if (action.type === "add_cart") {
+            this.gateState.cartTotal += action.unitPrice * action.quantity; this.state.cartTotal = this.gateState.cartTotal;
+            this.gateState.inCart = [...(this.gateState.inCart ?? []), action.variantId]; this.gateState.cartUnverified = true;
+            this.chosenProductId = action.productId; this.chosenVariantId = action.variantId;
+            this.addCartReason = action.reason; this.state.addCartReason = action.reason;
+          }
+          if (action.type === "remove_cart") {
+            const removed = (this.state.cartSnapshot as Array<{ lineId?: string; variantId?: string; unitPrice?: number; quantity?: number }>)
+              .filter((line) => action.lineIds.includes(line.lineId ?? ""));
+            this.gateState.cartTotal = Math.max(0, this.gateState.cartTotal - removed.reduce((sum, line) => sum + Number(line.unitPrice ?? 0) * Number(line.quantity ?? 0), 0));
+            this.state.cartTotal = this.gateState.cartTotal;
+            const removedVariants = new Set(removed.map((line) => line.variantId).filter(Boolean));
+            this.gateState.inCart = (this.gateState.inCart ?? []).filter((variantId) => !removedVariants.has(variantId));
+            this.gateState.cartUnverified = true;
+          }
           this.state.cartRef = this.options.adapter.cartRef();
           if (action.type === "verify_cart") {
             const verification = result.data as { matches?: boolean; lines?: Array<{ variantId?: string; unitPrice?: number; quantity?: number }> };
@@ -161,6 +197,7 @@ export class Runner {
               let host = "无法解析"; try { host = new URL(url).hostname; } catch { /* keep */ }
               await this.halt(`交接链接指向 ${host}，不在该站允许的结账域名内，没有交给人`, "H5"); break;
             }
+            this.handoffReason = action.reason; this.state.handoffReason = action.reason;
             this.state.checkoutUrl = url; this.state.status = "waiting_for_human"; this.state.finalSummary = this.dataIssueSummary(); await this.checkpoint(); break;
           }
           await this.checkpoint();
@@ -191,6 +228,16 @@ export class Runner {
   private async checkpoint(): Promise<void> {
     this.state.inCart = this.gateState.inCart;
     this.state.notes = conciergeNotes(this.gateState.observed, this.cartItemsForNotes(), this.about);
+    this.state.reviews = this.reviews;
+    if (this.chosenProductId && this.gateState.observed[this.chosenProductId]) {
+      this.state.recommendation = buildRecommendation({
+        chosenProductId: this.chosenProductId, chosenVariantId: this.chosenVariantId ?? "",
+        addCartReason: this.addCartReason, handoffReason: this.handoffReason,
+        observed: this.gateState.observed, reviews: this.reviews,
+        profile: { required: this.gateState.required, avoided: this.gateState.avoided, currency: this.gateState.currency, perItemMax: this.gateState.perItemMax, heightCm: this.heightCm, usualSize: this.usualSize },
+        demoData: this.options.adapter.id === "mockshop",
+      });
+    }
     await writeState(this.runDir, this.state);
     const ref = this.options.adapter.cartRef();
     if (ref.cartId) await writeFile(join(this.options.runsRoot ?? "runs", "ACTIVE_CART.json"), JSON.stringify(ref), "utf8");
@@ -223,8 +270,12 @@ function readActiveCart(runsRoot: string): CartRef | undefined {
 
 export function loadProfile(root = process.cwd()): Profile {
   const user = JSON.parse(readFileSync(join(root, "fixtures", "demo-user.json"), "utf8")) as {
-    preferences: { required: string[]; avoided: string[] }; mock_budget: { currency: string; per_item_max: number; cart_max: number }; about?: string[];
+    preferences: { required: string[]; avoided: string[] }; mock_budget: { currency: string; per_item_max: number; cart_max: number }; about?: string[]; body?: { height_cm?: number; usual_size?: string };
   };
-  return { required: user.preferences.required, avoided: user.preferences.avoided, currency: user.mock_budget.currency, perItemMax: user.mock_budget.per_item_max, cartMax: user.mock_budget.cart_max, about: user.about ?? [] };
+  return {
+    required: user.preferences.required, avoided: user.preferences.avoided, currency: user.mock_budget.currency,
+    perItemMax: user.mock_budget.per_item_max, cartMax: user.mock_budget.cart_max, about: user.about ?? [],
+    heightCm: user.body?.height_cm, usualSize: user.body?.usual_size,
+  };
 }
 

@@ -13,5 +13,6 @@
     "Sensitive skin; scratchy labels bother me",
     "I mostly do pilates and walk to work"
   ],
+  "body": { "height_cm": 160, "usual_size": "S" },
   "mock_budget": { "currency": "CAD", "per_item_max": 80, "cart_max": 180 }
 }

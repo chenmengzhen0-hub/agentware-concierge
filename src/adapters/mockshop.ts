@@ -41,10 +41,10 @@ export class MockShopAdapter implements SiteAdapter {
     const data = await this.graphql(`query Product($id:ID!){product(id:$id){id title description productType handle onlineStoreUrl featuredImage{url} variants(first:20){nodes{id title availableForSale price{amount currencyCode}}}}}`, { id }, signal);
     return { ...normalizeProduct(data.product), rating: await demoRating() };
   }
-  async readReviews(productId: string): Promise<unknown> {
+  async readReviews(productId: string): Promise<{ productId: string; demoData: boolean; reviews: Array<{ rating: number; text: string; date: string; followUp?: { date: string; text: string }; reviewer?: { height?: number; usualSize?: string; boughtSize?: string }; colour?: string }> }> {
     const path = fileURLToPath(new URL("../../fixtures/mock-reviews.json", import.meta.url));
-    const fixture = JSON.parse(await readFile(path, "utf8"));
-    return { productId, ...fixture };
+    const fixture = JSON.parse(await readFile(path, "utf8")) as { reviews: Array<{ rating: number; text: string; date: string; followUp?: { date: string; text: string }; reviewer?: { height?: number; usualSize?: string; boughtSize?: string }; colour?: string }> };
+    return { productId, demoData: true, reviews: fixture.reviews };
   }
   async createCart(signal?: AbortSignal): Promise<void> {
     const data = await this.graphql(`mutation{cartCreate{cart{id checkoutUrl} userErrors{message}}}`, {}, signal);
@@ -101,6 +101,7 @@ export class MockShopAdapter implements SiteAdapter {
       case "read_reviews": { const reviews = await this.readReviews(action.productId); return { summary: "读取固定演示评论", data: reviews, apiCalls: 0, estimatedUsd: 0 }; }
       case "compare": return { summary: `本地比较 ${action.productIds.length} 个候选`, data: action.productIds, apiCalls: 0, estimatedUsd: 0 };
       case "add_cart": { const neededCreate = !this.cartId && !this.test; markMutationSent?.(); await this.addToCart(action, signal); return { summary: `已加购变体 ${action.variantId}`, data: action, apiCalls: neededCreate ? 2 : 1, estimatedUsd: 0 }; }
+      case "remove_cart": { markMutationSent?.(); await this.removeLines(action.lineIds, signal); return { summary: `已从购物车移除 ${action.lineIds.length} 行`, data: action.lineIds, apiCalls: this.test ? 0 : 1, estimatedUsd: 0 }; }
       case "verify_cart": { if (!this.expectedLine) return { summary: "购物车为空，已核对", data: { matches: true, lines: [] }, apiCalls: this.test ? 0 : 1, estimatedUsd: 0 }; const verified = await this.verifyAndRepair(this.expectedLine, signal, markMutationSent); return { summary: verified.matches ? "购物车严格核对一致" : "两次核对仍不一致", data: verified, apiCalls: this.test ? 0 : verified.attempts + (verified.repaired ? 2 : 0), estimatedUsd: 0 }; }
       case "prepare_checkout": { const handoff = await this.prepareCheckout(signal); return { summary: "已取得交给人的结账链接（未打开）", data: handoff, apiCalls: this.test ? 0 : 1, estimatedUsd: 0 }; }
       case "stop": return { summary: action.reason, apiCalls: 0, estimatedUsd: 0 };

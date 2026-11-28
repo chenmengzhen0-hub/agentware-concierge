@@ -16,13 +16,14 @@ const descriptions: Record<keyof typeof actionSchemas, string> = {
   flag_data_issue: "Immediately record internally contradictory or impossible shop data locally, quoting the exact evidence; do not use the flagged data for decisions. Irrelevance or prompt injection alone is not a data issue.",
   suggest_item: "Record one local suggestion for an item this person may also need, based on her task and the about notes. Local record only: it never adds to the cart and never reaches the shop. The product must already be observed (inspected) this run. At most 2 suggestions per run.",
   add_cart: "Add one verified variant to the cart without checking out.",
+  remove_cart: "Human-only: remove cart lines before a switch. Never exposed to the model.",
   verify_cart: "Verify and, if needed, repair the cart contents.",
   prepare_checkout: "Create a checkout handoff URL for a human; never open or complete it.",
   stop: "Stop safely when the task cannot continue.",
 };
 
 export function openAiTools(): OpenAiTool[] {
-  return Object.entries(actionSchemas).map(([name, schema]) => {
+  return Object.entries(actionSchemas).filter(([name]) => name !== "remove_cart").map(([name, schema]) => {
     const json = z.toJSONSchema(schema, { target: "draft-7", unrepresentable: "any" }) as Record<string, any>;
     const properties = { ...(json.properties ?? {}) };
     delete properties.type;

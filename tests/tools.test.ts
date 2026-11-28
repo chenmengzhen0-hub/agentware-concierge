@@ -6,9 +6,10 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-test("OpenAI tools are generated from every action schema without runner-owned fields", () => {
+test("OpenAI tools are generated from every model-facing action schema without runner-owned fields", () => {
   const tools = openAiTools();
-  assert.deepEqual(tools.map((tool) => tool.function.name), Object.keys(actionSchemas));
+  // remove_cart is human-only: it exists as an action but is never handed to the model.
+  assert.deepEqual(tools.map((tool) => tool.function.name), Object.keys(actionSchemas).filter((name) => name !== "remove_cart"));
   assert.ok(tools.some((tool) => tool.function.name === "flag_data_issue"));
   for (const tool of tools) {
     const properties = tool.function.parameters.properties as Record<string, unknown>;
