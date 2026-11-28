@@ -105,7 +105,7 @@ export class ModelPlanner implements Planner {
   }
 
   private actionFromCall(call: ToolCall): Action {
-    if (!(call.name in actionSchemas) || call.name === "remove_cart") throw new Error("非法工具名");
+    if (!(call.name in actionSchemas) || call.name === "remove_cart") throw new Error("Invalid tool name");
     const args = typeof call.arguments === "string" ? JSON.parse(call.arguments) : (call.arguments ?? {});
     const site = String((args as Record<string, unknown>).site ?? "mock.shop");
     return ActionSchema.parse({ ...(args as Record<string, unknown>), type: call.name, site, domain: this.options.domain ?? SITE_DOMAIN[site] });
@@ -115,15 +115,15 @@ export class ModelPlanner implements Planner {
     if (this.fallback) return this.fallback.next(history);
     const last = history.at(-1);
     this.gateDenials = last?.gate === "deny" ? this.gateDenials + 1 : 0;
-    if (this.gateDenials >= 3) return this.switchToFallback("Gate 连续拒绝 3 次", history);
+    if (this.gateDenials >= 3) return this.switchToFallback("Gate denied 3 times in a row", history);
     while (this.invalidCalls < 2) {
       const response = await this.post(this.planningBody(history), signal);
-      if (!response.ok) throw new Error(`模型 HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`);
+      if (!response.ok) throw new Error(`Model HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`);
       const parsed = await this.parse(response);
       this.usage.push(parsed.usage);
       const call = parsed.toolCalls[0];
       try {
-        if (!call) throw new Error("非法工具名");
+        if (!call) throw new Error("Invalid tool name");
         const action = this.actionFromCall(call);
         this.invalidCalls = 0;
         return action;
@@ -131,7 +131,7 @@ export class ModelPlanner implements Planner {
         this.invalidCalls++;
       }
     }
-    return this.switchToFallback("模型连续 2 次给出非法工具调用", history);
+    return this.switchToFallback("Model made 2 invalid tool calls in a row", history);
   }
 
   private planningBody(history: PlannerFeedback[]): Record<string, unknown> & { max_tokens: number } {
@@ -152,7 +152,7 @@ export class ModelPlanner implements Planner {
   /** One JSON-mode call with its own system prompt and no planning history. */
   private async jsonCall(system: string, user: string, maxTokens: number, signal?: AbortSignal): Promise<{ content: string; usage: ModelUsage }> {
     const response = await this.post(this.jsonBody(system, user, maxTokens), signal);
-    if (!response.ok) throw new Error(`模型 HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`);
+    if (!response.ok) throw new Error(`Model HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`);
     const parsed = await this.parse(response);
     let content = parsed.content;
     if (this.options.protocol === "anthropic") {
@@ -180,9 +180,9 @@ export class ModelPlanner implements Planner {
     const { content, usage } = await this.jsonCall(VERIFY_SYSTEM_PROMPT, `Claimed issue: ${input.issue}\nEvidence excerpt: ${input.evidence}\nObserved shop text:\n${input.context}`, 512, signal);
     try {
       const parsed = JSON.parse(content) as { confirmed?: boolean; why?: string };
-      return { confirmed: parsed.confirmed === true, why: typeof parsed.why === "string" && parsed.why.trim() ? parsed.why.trim() : "没有给出理由", usage };
+      return { confirmed: parsed.confirmed === true, why: typeof parsed.why === "string" && parsed.why.trim() ? parsed.why.trim() : "No reason provided", usage };
     } catch {
-      return { confirmed: false, why: "验证器输出不是合法 JSON", usage };
+      return { confirmed: false, why: "Verifier output is not valid JSON", usage };
     }
   }
 
@@ -193,7 +193,7 @@ export class ModelPlanner implements Planner {
   }
   takeNotice(): string | undefined { const value = this.notice; this.notice = undefined; return value; }
   private async switchToFallback(reason: string, history: PlannerFeedback[]): Promise<Action | null> {
-    this.notice = `已切换固定流程：${reason}`;
+    this.notice = `Switched to the fixed flow: ${reason}`;
     this.fallback = new ScriptedPlanner();
     return this.fallback.next(history);
   }

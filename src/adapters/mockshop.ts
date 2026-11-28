@@ -9,7 +9,7 @@ interface TestOptions { cartLines?: CartLine[]; afterRepairLines?: CartLine[]; i
 const API = "https://mock.shop/api";
 export class MockShopAdapter implements SiteAdapter {
   id = "mockshop";
-  channelLabel = "模拟店";
+  channelLabel = "Mock shop";
   private cartId?: string;
   private checkoutUrl?: string;
   private test?: TestOptions;
@@ -53,7 +53,7 @@ export class MockShopAdapter implements SiteAdapter {
   }
   async addToCart(item: ExpectedCartLine, signal?: AbortSignal): Promise<void> {
     if (this.test) {
-      if (this.test.inventoryAvailable === false) throw new Error("目标变体无库存，不加购");
+      if (this.test.inventoryAvailable === false) throw new Error("Target variant is out of stock; not adding it");
       this.test.cartLines ??= [];
       this.test.cartLines.push({ ...item, lineId: "test-line" }); this.expectedLine = item; return;
     }
@@ -75,7 +75,7 @@ export class MockShopAdapter implements SiteAdapter {
   async verifyCart(expected: ExpectedCartLine, signal?: AbortSignal): Promise<VerifyResult> {
     const lines = await this.readCart(signal); const line = lines.find((l) => l.productId === expected.productId) ?? lines[0];
     const differences: string[] = [];
-    if (!line) differences.push("商品不存在");
+    if (!line) differences.push("Product does not exist");
     else for (const key of ["variantId", "quantity", "unitPrice", "currency"] as const) if (line[key] !== expected[key]) differences.push(`${key}: expected ${expected[key]}, got ${line[key]}`);
     return { matches: differences.length === 0, attempts: 1, differences, lines };
   }
@@ -90,23 +90,23 @@ export class MockShopAdapter implements SiteAdapter {
   }
   async prepareCheckout(signal?: AbortSignal): Promise<{ checkoutUrl: string }> {
     if (this.test) return { checkoutUrl: this.test.checkoutUrl ?? "https://checkout.mock.shop/test" };
-    if (!this.cartId) throw new Error("购物车尚未创建");
+    if (!this.cartId) throw new Error("Cart has not been created");
     const data = await this.graphql(`query CartCheckout($id:ID!){cart(id:$id){checkoutUrl}}`, { id: this.cartId }, signal);
     return { checkoutUrl: data.cart.checkoutUrl };
   }
   async execute(action: Action, signal?: AbortSignal, markMutationSent?: () => void): Promise<AdapterResult> {
     switch (action.type) {
-      case "search": { const products = await this.search(action.query, signal); return { summary: `找到 ${products.length} 个候选`, data: products, apiCalls: 1, estimatedUsd: 0 }; }
-      case "inspect": { const product = await this.inspect(action.productId, signal); return { summary: `已检查 ${product.title}`, data: product, apiCalls: 1, estimatedUsd: 0 }; }
-      case "read_reviews": { const reviews = await this.readReviews(action.productId); return { summary: "读取固定演示评论", data: reviews, apiCalls: 0, estimatedUsd: 0 }; }
-      case "compare": return { summary: `本地比较 ${action.productIds.length} 个候选`, data: action.productIds, apiCalls: 0, estimatedUsd: 0 };
-      case "add_cart": { const neededCreate = !this.cartId && !this.test; markMutationSent?.(); await this.addToCart(action, signal); return { summary: `已加购变体 ${action.variantId}`, data: action, apiCalls: neededCreate ? 2 : 1, estimatedUsd: 0 }; }
-      case "remove_cart": { markMutationSent?.(); await this.removeLines(action.lineIds, signal); return { summary: `已从购物车移除 ${action.lineIds.length} 行`, data: action.lineIds, apiCalls: this.test ? 0 : 1, estimatedUsd: 0 }; }
-      case "verify_cart": { if (!this.expectedLine) return { summary: "购物车为空，已核对", data: { matches: true, lines: [] }, apiCalls: this.test ? 0 : 1, estimatedUsd: 0 }; const verified = await this.verifyAndRepair(this.expectedLine, signal, markMutationSent); return { summary: verified.matches ? "购物车严格核对一致" : "两次核对仍不一致", data: verified, apiCalls: this.test ? 0 : verified.attempts + (verified.repaired ? 2 : 0), estimatedUsd: 0 }; }
-      case "prepare_checkout": { const handoff = await this.prepareCheckout(signal); return { summary: "已取得交给人的结账链接（未打开）", data: handoff, apiCalls: this.test ? 0 : 1, estimatedUsd: 0 }; }
+      case "search": { const products = await this.search(action.query, signal); return { summary: `Found ${products.length} candidates`, data: products, apiCalls: 1, estimatedUsd: 0 }; }
+      case "inspect": { const product = await this.inspect(action.productId, signal); return { summary: `Inspected ${product.title}`, data: product, apiCalls: 1, estimatedUsd: 0 }; }
+      case "read_reviews": { const reviews = await this.readReviews(action.productId); return { summary: "Read fixed demo reviews", data: reviews, apiCalls: 0, estimatedUsd: 0 }; }
+      case "compare": return { summary: `Compared ${action.productIds.length} candidates locally`, data: action.productIds, apiCalls: 0, estimatedUsd: 0 };
+      case "add_cart": { const neededCreate = !this.cartId && !this.test; markMutationSent?.(); await this.addToCart(action, signal); return { summary: `Added variant ${action.variantId} to cart`, data: action, apiCalls: neededCreate ? 2 : 1, estimatedUsd: 0 }; }
+      case "remove_cart": { markMutationSent?.(); await this.removeLines(action.lineIds, signal); return { summary: `Removed ${action.lineIds.length} lines from cart`, data: action.lineIds, apiCalls: this.test ? 0 : 1, estimatedUsd: 0 }; }
+      case "verify_cart": { if (!this.expectedLine) return { summary: "Cart is empty and verified", data: { matches: true, lines: [] }, apiCalls: this.test ? 0 : 1, estimatedUsd: 0 }; const verified = await this.verifyAndRepair(this.expectedLine, signal, markMutationSent); return { summary: verified.matches ? "Cart matches strict verification" : "Cart still differs after two checks", data: verified, apiCalls: this.test ? 0 : verified.attempts + (verified.repaired ? 2 : 0), estimatedUsd: 0 }; }
+      case "prepare_checkout": { const handoff = await this.prepareCheckout(signal); return { summary: "Obtained checkout link for the person (not opened)", data: handoff, apiCalls: this.test ? 0 : 1, estimatedUsd: 0 }; }
       case "stop": return { summary: action.reason, apiCalls: 0, estimatedUsd: 0 };
-      case "flag_data_issue": throw new Error("flag_data_issue 是本地记录，不应发送到商店适配器");
-      case "suggest_item": throw new Error("suggest_item 是本地记录，不应发送到商店适配器");
+      case "flag_data_issue": throw new Error("flag_data_issue is local-only and must not be sent to the store adapter");
+      case "suggest_item": throw new Error("suggest_item is local-only and must not be sent to the store adapter");
     }
   }
 }

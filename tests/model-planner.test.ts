@@ -70,7 +70,7 @@ test("two invalid tool calls switch to the fixed flow on both protocols", async 
     const action = await planner.next([]);
     assert.equal(calls, 2, protocol);
     assert.equal(action?.type, "search", protocol);
-    assert.match(planner.takeNotice() ?? "", /已切换固定流程/);
+    assert.match(planner.takeNotice() ?? "", /Switched to the fixed flow/);
   }
 });
 
@@ -139,5 +139,5 @@ test("an unpriced model is still capped by the token limit, so an oversized requ
   const state = await runner.run();
   assert.equal(fetches, 0);
   assert.equal(state.status, "stopped");
-  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /token 上限/);
+  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /reserving .* tokens/);
 });

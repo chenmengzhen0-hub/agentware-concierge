@@ -9,7 +9,7 @@ export const actionSchemas = {
   inspect: z.object({ type: z.literal("inspect"), ...common, productId: z.string() }),
   read_reviews: z.object({ type: z.literal("read_reviews"), ...common, productId: z.string(), min: z.number().int().positive().default(3) }),
   compare: z.object({ type: z.literal("compare"), ...common, productIds: z.array(z.string()).min(1) }),
-  flag_data_issue: z.object({ type: z.literal("flag_data_issue"), ...common, reason: z.string().default("记录矛盾数据"), productId: z.string().optional(), issue: z.string(), evidence: z.string().max(300) }),
+  flag_data_issue: z.object({ type: z.literal("flag_data_issue"), ...common, reason: z.string().default("Record conflicting data"), productId: z.string().optional(), issue: z.string(), evidence: z.string().max(300) }),
   suggest_item: z.object({ type: z.literal("suggest_item"), ...common, productId: z.string() }),
   add_cart: z.object({ type: z.literal("add_cart"), ...common, productId: z.string(), variantId: z.string(), quantity: z.number().int().positive(), unitPrice: z.number().nonnegative(), currency: z.string() }),
   remove_cart: z.object({ type: z.literal("remove_cart"), ...common, productId: z.string(), lineIds: z.array(z.string()).min(1) }),

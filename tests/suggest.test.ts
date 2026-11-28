@@ -34,7 +34,7 @@ test("a human add from a suggestion still goes through the Gate and is rejected 
   assert.ok(action);
   const result = check(action!, { ...base, observed, inCart: [] }, policy);
   assert.equal(result.kind, "deny");
-  assert.match((result as { reason: string }).reason, /单件价格 120 超过预算 80/);
+  assert.match((result as { reason: string }).reason, /Item price 120 exceeds budget 80/);
 });
 
 test("a human add from a suggestion is rejected when it would exceed the cart budget", () => {
@@ -43,7 +43,7 @@ test("a human add from a suggestion is rejected when it would exceed the cart bu
   assert.ok(action);
   const result = check(action!, { ...base, cartTotal: 170, observed, inCart: [] }, policy);
   assert.equal(result.kind, "deny");
-  assert.match((result as { reason: string }).reason, /总额超过预算/);
+  assert.match((result as { reason: string }).reason, /Cart total exceeds budget/);
 });
 
 test("recording a suggestion is local-only and never changes the cart", async () => {

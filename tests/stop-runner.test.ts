@@ -44,7 +44,7 @@ test("resume reattaches the stopped run's cart, verifies it, then only hands off
   const state = await runner.run();
   const actions = (await readFile(join(runner.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map((l) => JSON.parse(l));
   assert.deepEqual(actions.map((a) => a.action), ["verify_cart", "prepare_checkout"]);
-  assert.match(actions[0].adapterSummary, /严格核对一致/);
+  assert.match(actions[0].adapterSummary, /matches strict verification/);
   assert.equal(state.status, "waiting_for_human");
 });
 
@@ -66,14 +66,14 @@ test("a second cart mismatch stops the runner and writes a stop report", async (
   const state = await runner.run();
   assert.equal(state.status, "stopped");
   // the reason names the real difference, not just "mismatch"
-  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /核对不一致.*variantId: expected v, got wrong2/);
+  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /verification mismatch.*variantId: expected v, got wrong2/i);
 });
 
 test("planner stop action produces a stopped state and report", async () => {
   const root = await mkdtemp(join(tmpdir(), "concierge-planner-stop-"));
-  const runner = new Runner({ planner: new ScriptedPlanner([{ type: "stop", domain: "mock.shop", reason: "没有候选" }]), adapter: MockShopAdapter.forTest({}), runsRoot: root });
+  const runner = new Runner({ planner: new ScriptedPlanner([{ type: "stop", domain: "mock.shop", reason: "No candidates" }]), adapter: MockShopAdapter.forTest({}), runsRoot: root });
   assert.equal((await runner.run()).status, "stopped");
-  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /没有候选/);
+  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /No candidates/);
 });
 
 test("data issues are stored locally, audited, and included in the stop report", async () => {
@@ -90,7 +90,7 @@ test("data issues are stored locally, audited, and included in the stop report",
   assert.equal(shopRequests, 0);
   const audit = (await readFile(join(runner.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map((line) => JSON.parse(line));
   assert.equal(audit[0].action, "flag_data_issue");
-  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /我注意到这些数据有问题，没有采信.*total does not match/s);
+  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /I noticed these data issues and did not rely on them.*total does not match/s);
 });
 
 /** A planner that emits one flag_data_issue then stops, with the given optional verifier; it records the feedback the runner pushes back. */
@@ -118,11 +118,11 @@ test("a flag_data_issue the verifier rejects is denied and never recorded", asyn
   const state = await runner.run();
   assert.deepEqual(state.dataIssues, []);
   assert.equal(seen.at(-1)?.gate, "deny");
-  assert.match(seen.at(-1)!.reason, /核验未通过：the total actually adds up/);
+  assert.match(seen.at(-1)!.reason, /Verification did not pass: the total actually adds up/);
   const audit = (await readFile(join(runner.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map((line) => JSON.parse(line));
   assert.equal(audit[0].action, "flag_data_issue");
   assert.equal(audit[0].gate, "deny");
-  assert.match(audit[0].reason, /核验未通过：the total actually adds up/);
+  assert.match(audit[0].reason, /Verification did not pass: the total actually adds up/);
 });
 
 test("a flag_data_issue the verifier confirms is recorded with its why", async () => {
@@ -133,10 +133,10 @@ test("a flag_data_issue the verifier confirms is recorded with its why", async (
   assert.deepEqual(state.dataIssues, [{ site: "mock.shop", productId: "p", issue: "total does not match", evidence: "2 x 10 = 25" }]);
   const audit = (await readFile(join(runner.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map((line) => JSON.parse(line));
   assert.equal(audit[0].gate, "allow");
-  assert.match(audit[0].adapterSummary, /核验通过：2 x 10 is 20, not 25/);
+  assert.match(audit[0].adapterSummary, /verification passed: 2 x 10 is 20, not 25/);
 });
 
-test("a flag_data_issue whose verification throws is denied as 核验失败", async () => {
+test("a flag_data_issue whose verification throws is denied as Verification failed", async () => {
   const root = await mkdtemp(join(tmpdir(), "concierge-flag-throw-"));
   const { planner } = flagThenStopPlanner(async () => { throw new Error("verifier boom"); });
   const runner = new Runner({ planner, adapter: MockShopAdapter.forTest({}), runsRoot: root, resumeFrom: flagResumeFrom() });
@@ -144,7 +144,7 @@ test("a flag_data_issue whose verification throws is denied as 核验失败", as
   assert.deepEqual(state.dataIssues, []);
   const audit = (await readFile(join(runner.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map((line) => JSON.parse(line));
   assert.equal(audit[0].gate, "deny");
-  assert.equal(audit[0].reason, "核验失败");
+  assert.equal(audit[0].reason, "Verification failed");
 });
 
 test("a planner without verifyDataIssue still records a flag_data_issue unchanged", async () => {
@@ -181,8 +181,8 @@ test("mid-flight emergency stop aborts an in-flight planner request and records 
   const state = await running;
   assert.equal(state.status, "stopped");
   const report = await readFile(join(runner.runDir, "stop-report.md"), "utf8");
-  assert.match(report, /模型请求已取消/);
-  assert.match(report, /停止延迟：\d+ ms/);
+  assert.match(report, /model request cancelled/i);
+  assert.match(report, /Stop latency: \d+ ms/);
 });
 
 test("the data sweep goes through every category, records each verbatim finding, and keeps going after the first", async () => {
@@ -242,7 +242,7 @@ test("a model request whose worst case would pass the cap is never sent (DeepSee
   assert.equal(sent, 0);
   assert.equal(shopCalls, 0);
   assert.equal(state.status, "stopped");
-  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /H6：发请求前按上限预留.*请求没有发出/);
+  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /H6: reserving.*request not sent/);
 });
 
 test("a side call that fails after being sent counts its whole reservation, so the next request is refused", async () => {
@@ -264,7 +264,7 @@ test("a side call that fails after being sent counts its whole reservation, so t
   const state = await runner.run();
   assert.deepEqual(state.dataIssues, []);
   assert.equal(state.status, "stopped");
-  assert.match(state.lastDecision ?? "", /H6：发请求前按上限预留/);
+  assert.match(state.lastDecision ?? "", /H6: reserving/);
   // the failed verification is reported as not checked, not as "no issue"
   assert.ok(state.notChecked?.some((note) => /could not verify a reported problem/.test(note)));
 });
@@ -275,7 +275,7 @@ test("a planner that never sweeps shop data says 'not checked' instead of 'no is
   await runner.run();
   const report = await readFile(join(runner.runDir, "stop-report.md"), "utf8");
   assert.match(report, /not checked: this planner does not sweep shop data/);
-  assert.doesNotMatch(report, /没有发现自相矛盾/);
+  assert.doesNotMatch(report, /No contradictory store data found/);
 });
 
 test("evidence is bound to site + product: one listing's text never backs a flag about another, and a product verified on one shop cannot be added on another", async () => {

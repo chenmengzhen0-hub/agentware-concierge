@@ -60,12 +60,12 @@ export class ScriptedPlanner implements Planner {
   async next(history: PlannerFeedback[]): Promise<Action | null> {
     if (this.scripted) return this.scripted[this.index++] ?? null;
     const last = history.at(-1);
-    if (!last) return { type: "search", domain: "mock.shop", query: "shirt", reason: "TASK-cotton-tee：寻找日常 T 恤" };
-    if (last.action.type === "verify_cart" && last.action.reason.startsWith("解锁后")) {
+    if (!last) return { type: "search", domain: "mock.shop", query: "shirt", reason: "TASK-cotton-tee: find an everyday T-shirt" };
+    if (last.action.type === "verify_cart" && last.action.reason.startsWith("After unlocking")) {
       const lines = (last.result?.data as { lines?: unknown[] } | undefined)?.lines ?? [];
       return lines.length
-        ? { type: "prepare_checkout", domain: "mock.shop", reason: "恢复核对一致：购物车已有核实过的商品，只取交接链接" }
-        : { type: "search", domain: "mock.shop", query: "shirt", reason: "恢复核对完成：购物车为空，重新研究候选" };
+        ? { type: "prepare_checkout", domain: "mock.shop", reason: "Resume check matched: the cart contains a verified product; obtain only the handoff link" }
+        : { type: "search", domain: "mock.shop", query: "shirt", reason: "Resume check completed: the cart is empty; research candidates again" };
     }
     // Look first at the results whose search data already seems to meet the must-haves; inspect still verifies.
     const results = searchResults(history);
@@ -76,36 +76,36 @@ export class ScriptedPlanner implements Planner {
       const remaining = inspected.filter(passesHard).slice(this.chosenIndex);
       return remaining[0]
         ? addCartAction(remaining[0]!)
-        : { type: "stop", domain: "mock.shop", reason: "所有候选都不满足偏好或预算" };
+        : { type: "stop", domain: "mock.shop", reason: "No candidate meets the preferences and budget" };
     }
     switch (last.action.type) {
       case "search": return candidates[0]
-        ? { type: "inspect", domain: "mock.shop", productId: candidates[0].id, reason: "EVIDENCE-search：检查第一个候选" }
-        : { type: "stop", domain: "mock.shop", reason: "没有候选" };
+        ? { type: "inspect", domain: "mock.shop", productId: candidates[0].id, reason: "EVIDENCE-search: inspect the first candidate" }
+        : { type: "stop", domain: "mock.shop", reason: "No candidates" };
       case "inspect": {
         const product = inspected.at(-1);
         return product
-          ? { type: "read_reviews", domain: "mock.shop", productId: product.id, min: 3, reason: "EVIDENCE-review：读取固定演示评论" }
-          : { type: "stop", domain: "mock.shop", reason: "检查候选失败" };
+          ? { type: "read_reviews", domain: "mock.shop", productId: product.id, min: 3, reason: "EVIDENCE-review: read fixed demo reviews" }
+          : { type: "stop", domain: "mock.shop", reason: "Candidate inspection failed" };
       }
       case "read_reviews": {
         const nextCandidate = candidates.find((candidate) => !inspected.some((product) => product.id === candidate.id));
         // Look at 2–3 candidates, but keep going (up to 8) until at least one meets the hard constraints.
         const needMore = inspected.length < 3 || (!inspected.some(passesHard) && inspected.length < 8);
         if (needMore && nextCandidate) {
-          return { type: "inspect", domain: "mock.shop", productId: nextCandidate.id, reason: "EVIDENCE-search：至少看 2–3 个候选再决定" };
+          return { type: "inspect", domain: "mock.shop", productId: nextCandidate.id, reason: "EVIDENCE-search: inspect at least 2–3 candidates before deciding" };
         }
-        return { type: "compare", domain: "mock.shop", productIds: inspected.map((product) => product.id), reason: "EVIDENCE-compare：本地比较已检查候选" };
+        return { type: "compare", domain: "mock.shop", productIds: inspected.map((product) => product.id), reason: "EVIDENCE-compare: compare inspected candidates locally" };
       }
       case "compare": {
         const passing = inspected.filter(passesHard);
         this.chosenIndex = 0;
         return passing[0]
           ? addCartAction(passing[0]!)
-          : { type: "stop", domain: "mock.shop", reason: "没有候选同时满足偏好与预算" };
+          : { type: "stop", domain: "mock.shop", reason: "No candidate meets both preferences and budget" };
       }
-      case "add_cart": return { type: "verify_cart", domain: "mock.shop", productId: last.action.productId, reason: "PIT-8：加购后严格核对" };
-      case "verify_cart": return { type: "prepare_checkout", domain: "mock.shop", reason: "H4：只获取链接交给人，不打开" };
+      case "add_cart": return { type: "verify_cart", domain: "mock.shop", productId: last.action.productId, reason: "PIT-8: verify strictly after adding to cart" };
+      case "verify_cart": return { type: "prepare_checkout", domain: "mock.shop", reason: "H4: obtain only the link for the person; do not open it" };
       case "prepare_checkout": case "stop": case "flag_data_issue": case "suggest_item": case "remove_cart": return null;
     }
   }
@@ -121,8 +121,8 @@ export class SuggestedAddPlanner implements Planner {
       // The person's cart is untouched: re-check it and hand the same cart back instead of ending the run.
       const { site, domain } = last.action;
       this.actions = [
-        { type: "verify_cart", site, domain, reason: `没有加上（${last.reason}），购物车未改动，回读确认` },
-        { type: "prepare_checkout", site, domain, reason: "购物车未改动，照原样交还给你" },
+        { type: "verify_cart", site, domain, reason: `Item was not added (${last.reason}); read the unchanged cart back to confirm` },
+        { type: "prepare_checkout", site, domain, reason: "Cart is unchanged; hand it back as-is" },
       ];
       this.index = 0;
     }

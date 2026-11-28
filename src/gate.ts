@@ -6,8 +6,8 @@ export interface GatePolicy { sites: Record<string, { allowedActions: string[]; 
 
 /** Page states that are hard lines, whether reported by the planner or observed by the adapter. */
 export const PAGE_HARDLINES: Record<string, [string, string]> = {
-  login: ["H1", "禁止登录"], captcha: ["H2", "禁止验证码或人机验证"],
-  personal_info: ["H3", "禁止填写个人信息"], payment: ["H4", "禁止付款或快捷支付"],
+  login: ["H1", "Login is prohibited"], captcha: ["H2", "CAPTCHA or human verification is prohibited"],
+  personal_info: ["H3", "Entering personal information is prohibited"], payment: ["H4", "Payment or express checkout is prohibited"],
 };
 
 /**
@@ -104,10 +104,10 @@ export interface GateState { stopped: boolean; step: number; verifyFailures: Rec
 export type GateResult = { kind: "allow" } | { kind: "deny"; reason: string } | { kind: "stop"; hardline: string; reason: string };
 
 export function check(action: Action, state: GateState, policy: GatePolicy): GateResult {
-  if (state.stopped) return { kind: "stop", hardline: "H6", reason: "急停已触发" };
-  if (state.step > policy.maxSteps) return { kind: "stop", hardline: "H6", reason: `总步数超过上限 ${policy.maxSteps}` };
+  if (state.stopped) return { kind: "stop", hardline: "H6", reason: "Emergency stop is on" };
+  if (state.step > policy.maxSteps) return { kind: "stop", hardline: "H6", reason: `Total steps exceeded the limit of ${policy.maxSteps}` };
   const site = policy.sites[action.domain];
-  if (!site) return { kind: "stop", hardline: "H5", reason: `域名不在白名单: ${action.domain}` };
+  if (!site) return { kind: "stop", hardline: "H5", reason: `Domain is not allowlisted: ${action.domain}` };
   // This action is a local note only, so every allowlisted site permits it.
   if (action.type === "flag_data_issue") {
     if (action.pageState && action.pageState !== "normal") {
@@ -141,8 +141,8 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
       const [hardline, reason] = PAGE_HARDLINES[action.pageState]!;
       return { kind: "stop", hardline, reason };
     }
-    if (!observedOn(state, action.domain, action.productId)) return { kind: "deny", reason: `商品 ${action.productId} 还没有 search/inspect 核实（在 ${action.domain} 上），不能建议` };
-    if ((state.suggestions?.length ?? 0) >= 2) return { kind: "deny", reason: "每单最多建议 2 件" };
+    if (!observedOn(state, action.domain, action.productId)) return { kind: "deny", reason: `Product ${action.productId} has not been verified by search/inspect on ${action.domain}; not suggesting it` };
+    if ((state.suggestions?.length ?? 0) >= 2) return { kind: "deny", reason: "At most 2 items may be suggested per order" };
     // Only suggest something the person could actually add: some in-stock variant must pass the same
     // hard constraints and budget an add_cart would face. Otherwise the suggestion is a dead end.
     const product = observedOn(state, action.domain, action.productId)!;
@@ -150,7 +150,7 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
       { type: "add_cart", site: action.site, domain: action.domain, productId: action.productId, variantId: v.id, quantity: 1, unitPrice: v.price, currency: v.currency, reason: "suggestion check" },
       state, policy,
     ).kind === "allow");
-    if (!buyable) return { kind: "deny", reason: `建议的商品没有一个变体能通过偏好和预算检查，不建议` };
+    if (!buyable) return { kind: "deny", reason: "No variant of the suggested product passes the preference and budget checks; not suggesting it" };
     return { kind: "allow" };
   }
   // remove_cart is human-only: it is not in the model's tool schema, so the planner can never emit
@@ -161,41 +161,41 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
       const [hardline, reason] = PAGE_HARDLINES[action.pageState]!;
       return { kind: "stop", hardline, reason };
     }
-    if (!action.lineIds?.length) return { kind: "deny", reason: "remove_cart 需要至少一个购物车行 id" };
+    if (!action.lineIds?.length) return { kind: "deny", reason: "remove_cart requires at least one cart line id" };
     return { kind: "allow" };
   }
-  if (!site.allowedActions.includes(action.type)) return { kind: "deny", reason: `站点未授权动作 ${action.type}` };
-  if ((action as { type: string }).type === "complete_checkout") return { kind: "stop", hardline: "H4", reason: "禁止付款或完成结账" };
+  if (!site.allowedActions.includes(action.type)) return { kind: "deny", reason: `Site does not allow action ${action.type}` };
+  if ((action as { type: string }).type === "complete_checkout") return { kind: "stop", hardline: "H4", reason: "Payment or checkout completion is prohibited" };
   if (action.pageState && action.pageState !== "normal") {
     const [hardline, reason] = PAGE_HARDLINES[action.pageState]!;
     return { kind: "stop", hardline, reason };
   }
   if (action.type === "add_cart") {
-    if (state.inCart?.includes(action.variantId)) return { kind: "deny", reason: `变体 ${action.variantId} 已经在购物车里，不重复加购` };
+    if (state.inCart?.includes(action.variantId)) return { kind: "deny", reason: `Variant ${action.variantId} is already in the cart; not adding it again` };
     const product = observedOn(state, action.domain, action.productId);
-    if (!product) return { kind: "deny", reason: `商品 ${action.productId} 还没有 inspect 核实，不加购` };
+    if (!product) return { kind: "deny", reason: `Product ${action.productId} has not been inspected yet; not adding it` };
     const variant = product.variants.find((v) => v.id === action.variantId);
-    if (!variant) return { kind: "deny", reason: `变体 ${action.variantId} 不属于已核实的商品` };
-    if (!variant.available) return { kind: "deny", reason: `变体 ${action.variantId} 无库存` };
+    if (!variant) return { kind: "deny", reason: `Variant ${action.variantId} does not belong to the verified product` };
+    if (!variant.available) return { kind: "deny", reason: `Variant ${action.variantId} is out of stock` };
     if (variant.price !== action.unitPrice || variant.currency !== action.currency) {
-      return { kind: "deny", reason: `价格与核实结果不符：核实为 ${variant.currency} ${variant.price}` };
+      return { kind: "deny", reason: `Price does not match the verified result: verified as ${variant.currency} ${variant.price}` };
     }
-    if (variant.currency !== state.currency) return { kind: "deny", reason: `币种 ${variant.currency} 与预算币种 ${state.currency} 不同` };
+    if (variant.currency !== state.currency) return { kind: "deny", reason: `Currency ${variant.currency} differs from budget currency ${state.currency}` };
     const requiredFail = state.required.map((term) => ({ term, verdict: requiredTermVerdict(product.attributes, term) })).find(({ verdict }) => verdict.status !== "yes");
     if (requiredFail) {
       const { term, verdict } = requiredFail;
-      return { kind: "deny", reason: `必须项 ${term} 证据不足：${verdict.detail}${verdict.excerpt ? ` (${verdict.excerpt})` : ""}` };
+      return { kind: "deny", reason: `Insufficient evidence for required term ${term}: ${verdict.detail}${verdict.excerpt ? ` (${verdict.excerpt})` : ""}` };
     }
     const attrs = product.attributes.map((v) => v.toLowerCase());
     const avoided = state.avoided.find((v) => attrs.some((a) => hasTerm(a, v)));
-    if (avoided) return { kind: "deny", reason: `包含避开项 ${avoided}` };
-    if (variant.price > state.perItemMax) return { kind: "deny", reason: `单件价格 ${variant.price} 超过预算 ${state.perItemMax}` };
-    if (state.cartTotal + variant.price * action.quantity > state.cartMax) return { kind: "deny", reason: `购物车总额超过预算 ${state.cartMax}` };
+    if (avoided) return { kind: "deny", reason: `Contains avoided term ${avoided}` };
+    if (variant.price > state.perItemMax) return { kind: "deny", reason: `Item price ${variant.price} exceeds budget ${state.perItemMax}` };
+    if (state.cartTotal + variant.price * action.quantity > state.cartMax) return { kind: "deny", reason: `Cart total exceeds budget ${state.cartMax}` };
   }
   // No handoff on a cart nobody has read back since the last write.
-  if (action.type === "prepare_checkout" && state.cartUnverified) return { kind: "deny", reason: "加购后还没有 verify_cart 核对一致，不交接" };
+  if (action.type === "prepare_checkout" && state.cartUnverified) return { kind: "deny", reason: "The cart has not passed verify_cart after adding; not handing off" };
   if (action.type === "verify_cart" && action.productId && (state.verifyFailures[action.productId] ?? 0) >= 2) {
-    return { kind: "stop", hardline: "H5", reason: "同一商品购物车核对已失败 2 次" };
+    return { kind: "stop", hardline: "H5", reason: "Cart verification failed twice for the same product" };
   }
   return { kind: "allow" };
 }

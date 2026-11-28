@@ -18,7 +18,7 @@ test("an over-budget switch is denied by the Gate", () => {
   assert.ok(action);
   const result = check(action!, { ...base, observed }, policy);
   assert.equal(result.kind, "deny");
-  assert.match((result as { reason: string }).reason, /超过预算/);
+  assert.match((result as { reason: string }).reason, /exceeds budget/);
 });
 
 test("a switch removes the original, adds the new one, verifies, then hands off", async () => {

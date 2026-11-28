@@ -16,14 +16,14 @@ export class StopController {
       this.markerAt ??= Number(raw) || Date.now(); this.observedAt ??= Date.now();
       for (const [name, tracked] of this.controllers) {
         if (tracked.sent && !this.uncertain.includes(name)) this.uncertain.push(name);
-        tracked.controller.abort(new Error("急停"));
+        tracked.controller.abort(new Error("Emergency stop"));
       }
     } catch { /* marker absent */ }
   }
   async isStopped(): Promise<boolean> { try { await access(this.markerPath); return true; } catch { return false; } }
   async runTracked<T>(name: string, sent: boolean, operation: (signal: AbortSignal, markSent: () => void) => Promise<T>): Promise<T> {
     const controller = new AbortController(); const tracked = { controller, sent }; this.controllers.set(name, tracked);
-    if (await this.isStopped()) { await this.poll(); throw new Error("急停"); }
+    if (await this.isStopped()) { await this.poll(); throw new Error("Emergency stop"); }
     try { return await operation(controller.signal, () => { tracked.sent = true; }); } finally { this.controllers.delete(name); }
   }
   uncertainActions(): string[] { return [...this.uncertain]; }

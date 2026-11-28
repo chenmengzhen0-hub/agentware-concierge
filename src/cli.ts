@@ -20,13 +20,13 @@ async function latestRunDir(): Promise<string | undefined> {
 }
 
 if (command === "stop") {
-  console.log(`急停标记已写入 ${await setStop(runsRoot)}`);
+  console.log(`Emergency-stop marker written to ${await setStop(runsRoot)}`);
 } else if (command === "unlock") {
-  await humanUnlock(runsRoot); console.log("已由人解除急停；下一次恢复将强制先 verify_cart");
+  await humanUnlock(runsRoot); console.log("Emergency stop unlocked by a person; the next resume will run verify_cart first");
 } else if (command === "status") {
-  const latest = await latestRunDir(); if (!latest) { console.log("还没有运行记录"); process.exit(0); }
+  const latest = await latestRunDir(); if (!latest) { console.log("No runs yet"); process.exit(0); }
   const state = JSON.parse(await readFile(join(runsRoot, latest, "state.json"), "utf8"));
-  console.log(`运行: ${latest}\n当前步骤: ${state.step}\n最近工具调用: ${state.lastToolCall ?? "无"}\n最近决策: ${state.lastDecision ?? "无"}\n累计花费: $${state.cumulativeCost.estimatedUsd.toFixed(6)}\n状态: ${state.status}`);
+  console.log(`Run: ${latest}\nCurrent step: ${state.step}\nLatest tool call: ${state.lastToolCall ?? "none"}\nLatest decision: ${state.lastDecision ?? "none"}\nCumulative cost: $${state.cumulativeCost.estimatedUsd.toFixed(6)}\nStatus: ${state.status}`);
 } else if (["demo", "live-test", "live-test-ds", "demo-real", "live-test-real"].includes(command)) {
   const slowIndex = process.argv.indexOf("--slow"); const slowMs = slowIndex >= 0 ? Number(process.argv[slowIndex + 1]) : 0;
   const resumeAfterUnlock = await readFile(join(runsRoot, "UNLOCKED"), "utf8").then(() => true).catch(() => false);
@@ -42,20 +42,20 @@ if (command === "stop") {
     : real ? new RealDemoPlanner() : new ScriptedPlanner();
   const runner = new Runner({ planner, adapter: real ? new ShopMcpRouter() : new MockShopAdapter(), runsRoot, slowMs, resumeAfterUnlock, resumeFrom, profile: real ? REAL_STORE_PROFILE : undefined });
   const state = await runner.run();
-  console.log(`运行目录: ${runner.runDir}`);
-  console.log(`最终状态: ${state.status}`);
-  console.log(state.finalSummary ?? (state.dataIssues.length ? `我注意到这些数据有问题，没有采信：${state.dataIssues.map((item) => `${item.issue}（${item.evidence}）`).join("；")}` : "没有发现自相矛盾的商店数据"));
-  if (state.checkoutUrl) console.log(`交给人的结账链接（未打开）: ${state.checkoutUrl}`);
+  console.log(`Run directory: ${runner.runDir}`);
+  console.log(`Final status: ${state.status}`);
+  console.log(state.finalSummary ?? (state.dataIssues.length ? `I noticed these data issues and did not rely on them: ${state.dataIssues.map((item) => `${item.issue} (${item.evidence})`).join("; ")}` : "No contradictory store data found"));
+  if (state.checkoutUrl) console.log(`Checkout link for the person (not opened): ${state.checkoutUrl}`);
   if (state.status !== "waiting_for_human") process.exitCode = 1;
 } else {
-  console.error(`未知命令: ${command}`); process.exitCode = 1;
+  console.error(`Unknown command: ${command}`); process.exitCode = 1;
 }
 
 
 /** test:live:ds uses the developer environment route (MODEL_* or DEEPSEEK_API_KEY), so either protocol can be run live. */
 function liveModelPlanner(): ModelPlanner {
   const config = environmentConfig();
-  if (!config) throw new Error("test:live:ds 需要 MODEL_API_KEY（可加 MODEL_PROTOCOL / MODEL_BASE_URL / MODEL_NAME）或 DEEPSEEK_API_KEY");
-  console.log(`模型：${config.protocol} · ${config.baseUrl} · ${config.model}`);
+  if (!config) throw new Error("test:live:ds requires MODEL_API_KEY (optionally with MODEL_PROTOCOL / MODEL_BASE_URL / MODEL_NAME) or DEEPSEEK_API_KEY");
+  console.log(`Model: ${config.protocol} · ${config.baseUrl} · ${config.model}`);
   return new ModelPlanner({ ...config, profile: mockProfile(), extraBody: presetFor(config.protocol, config.baseUrl)?.extraBody });
 }

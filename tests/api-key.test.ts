@@ -83,8 +83,8 @@ test("environmentConfig maps DEEPSEEK_API_KEY to the DeepSeek OpenAI preset and 
 
 test("foreign pages cannot set or delete a key and mutations require JSON", () => {
   const foreign = { host: "127.0.0.1:3000", origin: "https://evil.example", contentType: "application/json" };
-  assert.match(rejectConsoleRequest("POST", foreign, 3000) ?? "", /控制台/);
-  assert.match(rejectConsoleRequest("DELETE", foreign, 3000) ?? "", /控制台/);
+  assert.match(rejectConsoleRequest("POST", foreign, 3000) ?? "", /console page/);
+  assert.match(rejectConsoleRequest("DELETE", foreign, 3000) ?? "", /console page/);
   assert.match(rejectConsoleRequest("POST", { host: "127.0.0.1:3000", origin: "http://127.0.0.1:3000", contentType: "text/plain" }, 3000) ?? "", /application\/json/);
   assert.equal(rejectConsoleRequest("DELETE", { host: "localhost:3000", origin: "http://localhost:3000", contentType: "application/json" }, 3000), undefined);
 });
