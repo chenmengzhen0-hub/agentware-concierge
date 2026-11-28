@@ -39,7 +39,7 @@ test("resume reattaches the stopped run's cart, verifies it, then only hands off
   const root = await mkdtemp(join(tmpdir(), "concierge-reattach-"));
   const line = { productId: "p", variantId: "v", quantity: 1, unitPrice: 42, currency: "CAD" };
   const adapter = MockShopAdapter.forTest({ cartLines: [{ ...line, lineId: "l1" }] });
-  const resumeFrom = { step: 5, status: "stopped" as const, cartSnapshot: [], candidates: [], stopped: true, cumulativeCost: { modelTokens: 0, upstreamApiCalls: 0, estimatedUsd: 0 }, cartRef: { cartId: "c1", expectedLine: line }, cartTotal: 42 };
+  const resumeFrom = { step: 5, status: "stopped" as const, cartSnapshot: [], candidates: [], dataIssues: [], stopped: true, cumulativeCost: { modelTokens: 0, upstreamApiCalls: 0, estimatedUsd: 0 }, cartRef: { cartId: "c1", expectedLine: line }, cartTotal: 42 };
   const runner = new Runner({ planner: new ScriptedPlanner(), adapter, runsRoot: root, resumeAfterUnlock: true, resumeFrom });
   const state = await runner.run();
   const actions = (await readFile(join(runner.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map((l) => JSON.parse(l));
@@ -53,7 +53,7 @@ test("resume uses the real cart id from local ACTIVE_CART.json when state.json o
   const line = { productId: "p", variantId: "v", quantity: 1, unitPrice: 42, currency: "CAD" };
   await writeFile(join(root, "ACTIVE_CART.json"), JSON.stringify({ cartId: "gid://shopify/Cart/REAL123456", shop: "abulfit.myshopify.com", expectedLine: line }), "utf8");
   const adapter = MockShopAdapter.forTest({ cartLines: [] });
-  const resumeFrom = { step: 9, status: "stopped" as const, cartSnapshot: [], candidates: [], stopped: true, cumulativeCost: { modelTokens: 0, upstreamApiCalls: 0, estimatedUsd: 0 }, cartRef: { cartId: "gid://…[redacted]", shop: "abulfit.myshopify.com", expectedLine: line } };
+  const resumeFrom = { step: 9, status: "stopped" as const, cartSnapshot: [], candidates: [], dataIssues: [], stopped: true, cumulativeCost: { modelTokens: 0, upstreamApiCalls: 0, estimatedUsd: 0 }, cartRef: { cartId: "gid://…[redacted]", shop: "abulfit.myshopify.com", expectedLine: line } };
   new Runner({ planner: new ScriptedPlanner([]), adapter, runsRoot: root, resumeAfterUnlock: true, resumeFrom });
   assert.equal(adapter.cartRef().cartId, "gid://shopify/Cart/REAL123456");
 });
@@ -74,6 +74,22 @@ test("planner stop action produces a stopped state and report", async () => {
   const runner = new Runner({ planner: new ScriptedPlanner([{ type: "stop", domain: "mock.shop", reason: "没有候选" }]), adapter: MockShopAdapter.forTest({}), runsRoot: root });
   assert.equal((await runner.run()).status, "stopped");
   assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /没有候选/);
+});
+
+test("data issues are stored locally, audited, and included in the stop report", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-data-issue-"));
+  const planner = new ScriptedPlanner([
+    { type: "flag_data_issue", site: "mock.shop", domain: "mock.shop", productId: "p", issue: "total does not match", evidence: "2 x 10 = 25", reason: "contradictory total" },
+    { type: "stop", site: "mock.shop", domain: "mock.shop", reason: "bad source data" },
+  ]);
+  let shopRequests = 0;
+  const runner = new Runner({ planner, adapter: MockShopAdapter.forTest({ onRequest: () => { shopRequests++; } }), runsRoot: root });
+  const state = await runner.run();
+  assert.deepEqual(state.dataIssues, [{ site: "mock.shop", productId: "p", issue: "total does not match", evidence: "2 x 10 = 25" }]);
+  assert.equal(shopRequests, 0);
+  const audit = (await readFile(join(runner.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map((line) => JSON.parse(line));
+  assert.equal(audit[0].action, "flag_data_issue");
+  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /我注意到这些数据有问题，没有采信.*total does not match/s);
 });
 
 test("model spend above the task limit stops on H6 before executing its action", async () => {

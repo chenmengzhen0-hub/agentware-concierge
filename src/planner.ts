@@ -47,7 +47,7 @@ export class ScriptedPlanner implements Planner {
       case "compare": return variant ? { type: "add_cart", domain: "mock.shop", productId: product!.id, variantId: variant.id, quantity: 1, unitPrice: variant.price, currency: variant.currency, reason: "PREF-mock-budget：有货且不超过 CAD 80" } : { type: "stop", domain: "mock.shop", reason: "没有目标变体库存" };
       case "add_cart": return { type: "verify_cart", domain: "mock.shop", productId: product!.id, reason: "PIT-8：加购后严格核对" };
       case "verify_cart": return { type: "prepare_checkout", domain: "mock.shop", reason: "H4：只获取链接交给人，不打开" };
-      case "prepare_checkout": case "stop": return null;
+      case "prepare_checkout": case "stop": case "flag_data_issue": return null;
     }
   }
 }

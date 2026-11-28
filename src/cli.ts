@@ -42,6 +42,7 @@ if (command === "stop") {
   const state = await runner.run();
   console.log(`运行目录: ${runner.runDir}`);
   console.log(`最终状态: ${state.status}`);
+  console.log(state.finalSummary ?? (state.dataIssues.length ? `我注意到这些数据有问题，没有采信：${state.dataIssues.map((item) => `${item.issue}（${item.evidence}）`).join("；")}` : "没有发现自相矛盾的商店数据"));
   if (state.checkoutUrl) console.log(`交给人的结账链接（未打开）: ${state.checkoutUrl}`);
   if (state.status !== "waiting_for_human") process.exitCode = 1;
 } else {

@@ -63,6 +63,7 @@ export class FixtureShop implements SiteAdapter {
       case "verify_cart": { if (!this.expected) return r("购物车为空，已核对", { matches: true, lines: [] }); const v = await this.verifyAndRepair(this.expected); return r(v.matches ? "购物车严格核对一致" : "核对不一致", v); }
       case "prepare_checkout": return r("已取得交接链接（未打开）", await this.prepareCheckout());
       case "stop": return r(a.reason);
+      case "flag_data_issue": throw new Error("flag_data_issue 是本地记录，不应发送到商店夹具");
     }
   }
 }

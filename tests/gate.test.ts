@@ -22,6 +22,14 @@ test("an action not granted to the site is denied", () => {
   assert.deepEqual(check({ type: "inspect", domain: "mock.shop", productId: "p", reason: "test" }, base, limited), { kind: "deny", reason: "站点未授权动作 inspect" });
 });
 
+test("flag_data_issue is always allowed for an allowlisted site", () => {
+  const limited = { ...policy, sites: { "mock.shop": { allowedActions: [] } } };
+  const action = { type: "flag_data_issue" as const, domain: "mock.shop", issue: "total mismatch", evidence: "total 8", reason: "record contradiction" };
+  assert.deepEqual(check(action, base, limited), { kind: "allow" });
+  assert.equal(check(action, { ...base, step: 61 }, limited).kind, "stop");
+  assert.equal(check({ ...action, pageState: "payment" }, base, limited).kind, "stop");
+});
+
 for (const [pageState, hardline] of [["login", "H1"], ["captcha", "H2"], ["personal_info", "H3"], ["payment", "H4"]] as const) {
   test(`${pageState} page state stops on ${hardline}`, () => {
     const result = check({ type: "search", domain: "mock.shop", query: "x", reason: "test", pageState }, base, policy);

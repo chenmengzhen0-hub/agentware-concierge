@@ -23,10 +23,17 @@ export type GateResult = { kind: "allow" } | { kind: "deny"; reason: string } | 
 
 export function check(action: Action, state: GateState, policy: GatePolicy): GateResult {
   if (state.stopped) return { kind: "stop", hardline: "H6", reason: "急停已触发" };
-  // Checked before any deny, so a planner that keeps proposing rejected actions still hits the cap.
   if (state.step > policy.maxSteps) return { kind: "stop", hardline: "H6", reason: `总步数超过上限 ${policy.maxSteps}` };
   const site = policy.sites[action.domain];
   if (!site) return { kind: "stop", hardline: "H5", reason: `域名不在白名单: ${action.domain}` };
+  // This action is a local note only, so every allowlisted site permits it.
+  if (action.type === "flag_data_issue") {
+    if (action.pageState && action.pageState !== "normal") {
+      const [hardline, reason] = PAGE_HARDLINES[action.pageState]!;
+      return { kind: "stop", hardline, reason };
+    }
+    return { kind: "allow" };
+  }
   if (!site.allowedActions.includes(action.type)) return { kind: "deny", reason: `站点未授权动作 ${action.type}` };
   if ((action as { type: string }).type === "complete_checkout") return { kind: "stop", hardline: "H4", reason: "禁止付款或完成结账" };
   if (action.pageState && action.pageState !== "normal") {
