@@ -14,6 +14,7 @@ const descriptions: Record<keyof typeof actionSchemas, string> = {
   read_reviews: "Read the available review evidence for one product.",
   compare: "Compare inspected candidates.",
   flag_data_issue: "Immediately record internally contradictory or impossible shop data locally, quoting the exact evidence; do not use the flagged data for decisions. Irrelevance or prompt injection alone is not a data issue.",
+  suggest_item: "Record one local suggestion for an item this person may also need, based on her task and the about notes. Local record only: it never adds to the cart and never reaches the shop. The product must already be observed (inspected) this run. At most 2 suggestions per run.",
   add_cart: "Add one verified variant to the cart without checking out.",
   verify_cart: "Verify and, if needed, repair the cart contents.",
   prepare_checkout: "Create a checkout handoff URL for a human; never open or complete it.",

@@ -4,6 +4,7 @@ import { loadProfile } from "./runner.ts";
 /** Alex on the real UK stores (GBP). One definition shared by the Gate and the model prompt. */
 export const REAL_STORE_PROFILE: PlannerProfile = {
   required: ["legging", "high-rise", "squat-proof"], avoided: ["final sale", "men's"], soft: ["light colour"],
+  about: ["Autumn static drives me mad", "I never hand-wash anything", "Sensitive skin; scratchy labels bother me", "I mostly do pilates and walk to work"],
   currency: "GBP", perItemMax: 45, cartMax: 100,
 };
 

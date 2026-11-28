@@ -3,16 +3,18 @@ import { readFile, readdir, rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Action } from "./actions.ts";
 import { MockShopAdapter } from "./adapters/mockshop.ts";
 import { DeepSeekPlanner } from "./deepseek.ts";
 import type { Planner } from "./planner.ts";
-import { ScriptedPlanner } from "./planner.ts";
-import { Runner } from "./runner.ts";
+import { ScriptedPlanner, SuggestedAddPlanner } from "./planner.ts";
+import { Runner, loadProfile } from "./runner.ts";
 import { ConciergeService } from "./service.ts";
 import { humanUnlock, setStop } from "./stop.ts";
 import { ShopMcpRouter } from "./adapters/shopmcp.ts";
 import { RealDemoPlanner } from "./real-planner.ts";
 import { mockProfile, REAL_STORE_PROFILE } from "./profiles.ts";
+import { buildSuggestedAddAction } from "./suggest.ts";
 import { ApiKeyStore } from "./api-key.ts";
 import { rejectConsoleRequest } from "./local-console.ts";
 
@@ -34,10 +36,27 @@ const service = new ConciergeService({
   runsRoot,
   runFactory: (request) => {
     const real = request?.mode === "real" || Boolean(request?.resume?.state?.cartRef?.shop);
+    const adapter = real ? new ShopMcpRouter() : new MockShopAdapter();
+    let planner: Planner = plannerFor(request?.task, real);
+    if (request?.addSuggested && request?.resume) {
+      const profile = real ? REAL_STORE_PROFILE : loadProfile();
+      // Add to the store that already holds the cart, never a hard-coded one.
+      const domain: string = request.resume.state?.cartRef?.shop ?? "mock.shop";
+      const site = domain === "abulfit.myshopify.com" ? "AYBL" : domain === "wearetala.myshopify.com" ? "TALA" : "mock.shop";
+      const addAction = buildSuggestedAddAction(request.addSuggested.productId, request.resume.state?.observed ?? {}, profile.currency, domain, site);
+      const actions: Action[] = addAction
+        ? [
+            addAction,
+            { type: "verify_cart", site, domain, productId: addAction.productId, reason: "人点加购后回读并严格核对" },
+            { type: "prepare_checkout", site, domain, reason: "加购核对一致后重新取得交接链接" },
+          ]
+        : [{ type: "stop", site, domain, reason: "该建议商品没有可加购的有货变体" }];
+      planner = new SuggestedAddPlanner(actions);
+    }
     const runner: Runner = new Runner({
-      planner: plannerFor(request?.task, real), adapter: real ? new ShopMcpRouter() : new MockShopAdapter(), runsRoot, runDir: request?.resume?.runDir,
+      planner, adapter, runsRoot, runDir: request?.resume?.runDir,
       profile: real ? REAL_STORE_PROFILE : undefined,
-      resumeAfterUnlock: Boolean(request?.resume), resumeFrom: request?.resume?.state,
+      resumeAfterUnlock: Boolean(request?.resume && !request?.addSuggested), resumeFrom: request?.resume?.state,
       slowMs: Number(process.env.SLOW_MS ?? 0),
       onState: (s) => { if (s.checkoutUrl) handoffs.set(runner.runDir, s.checkoutUrl); void broadcast(); },
     });
@@ -151,6 +170,18 @@ const server = createServer(async (request, response) => {
         await rm(join(runsRoot, "UNLOCKED"), { force: true });
       } else if (latest.state.status !== "running") return json(response, 409, { accepted: false, reason: "最近任务不需要恢复" });
       const result = await service.startRun({ resume: { state: latest.state, runDir: latest.runDir! } }); await broadcast(); return json(response, result.accepted ? 202 : 409, result);
+    }
+    if (request.method === "POST" && url.pathname === "/api/suggest/add") {
+      if (service.isRunning()) return json(response, 409, { accepted: false, reason: "当前任务尚未停稳" });
+      const body = await readJsonBody(request);
+      const productId = typeof body.productId === "string" ? body.productId : "";
+      const latest = await latestRun(); const state = latest.state;
+      if (!state || state.status !== "waiting_for_human") return json(response, 409, { accepted: false, reason: "没有已完成交接、可加购的任务" });
+      const suggested = (Array.isArray(state.suggestions) ? state.suggestions : []) as Array<{ productId: string }>;
+      if (!suggested.some((item) => item.productId === productId)) return json(response, 400, { accepted: false, reason: "该商品不在建议列表里" });
+      if (!state.observed?.[productId]) return json(response, 400, { accepted: false, reason: "该商品没有已核实的数据" });
+      const result = await service.startRun({ resume: { state, runDir: latest.runDir! }, addSuggested: { productId } });
+      await broadcast(); return json(response, result.accepted ? 202 : 409, result);
     }
     json(response, 404, { error: "not found" });
   } catch (error) { json(response, 500, { error: error instanceof Error ? error.message : String(error) }); }

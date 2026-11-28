@@ -30,6 +30,36 @@ test("flag_data_issue is always allowed for an allowlisted site", () => {
   assert.equal(check({ ...action, pageState: "payment" }, base, limited).kind, "stop");
 });
 
+const suggestItem = (productId = "p") => ({ type: "suggest_item" as const, site: "mock.shop" as const, domain: "mock.shop", productId, reason: "she may also need this" });
+
+test("suggest_item for a product never observed is denied", () => {
+  const result = check(suggestItem(), base, policy);
+  assert.equal(result.kind, "deny");
+  assert.match((result as { reason: string }).reason, /还没有 search\/inspect 核实/);
+});
+
+test("suggest_item is allowed for an observed product the person could actually add", () => {
+  assert.deepEqual(check(suggestItem(), { ...base, observed: observed(["cotton tee"]) }, policy), { kind: "allow" });
+});
+
+test("suggest_item is denied when nothing about it could be bought: over budget, avoided, or a read-only shop", () => {
+  assert.equal(check(suggestItem(), { ...base, observed: observed(["cotton hoodie"], 90) }, policy).kind, "deny");
+  assert.equal(check(suggestItem(), { ...base, observed: observed(["men's cotton tee"]), avoided: ["men's"] }, policy).kind, "deny");
+  const readOnly = { ...policy, sites: { "mock.shop": { allowedActions: [] } } };
+  assert.equal(check(suggestItem(), { ...base, observed: observed(["cotton tee"]) }, readOnly).kind, "deny");
+});
+
+test("suggest_item is capped at two per task", () => {
+  const state = { ...base, observed: observed(["cotton tee"]), suggestions: ["a", "b"] };
+  const result = check(suggestItem(), state, policy);
+  assert.equal(result.kind, "deny");
+  assert.match((result as { reason: string }).reason, /最多建议 2 件/);
+});
+
+test("suggest_item page state is still a hard line", () => {
+  assert.equal(check({ ...suggestItem(), pageState: "payment" }, base, policy).kind, "stop");
+});
+
 for (const [pageState, hardline] of [["login", "H1"], ["captcha", "H2"], ["personal_info", "H3"], ["payment", "H4"]] as const) {
   test(`${pageState} page state stops on ${hardline}`, () => {
     const result = check({ type: "search", domain: "mock.shop", query: "x", reason: "test", pageState }, base, policy);

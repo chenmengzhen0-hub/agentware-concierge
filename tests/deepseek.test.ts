@@ -7,13 +7,15 @@ const response = (name: string, args: object, usage = { prompt_tokens: 100, comp
 
 test("DeepSeek planner turns a recorded tool call into a validated runner-owned-domain action", async () => {
   let requestBody: any;
-  const planner = new DeepSeekPlanner({ apiKey: "test-only", taskContext: "找一件浅色纯棉 T 恤", fetcher: async (_url, init) => { requestBody = JSON.parse(String(init?.body)); return response("search", { query: "shirt", reason: "寻找棉 T 恤" }); } });
+  const planner = new DeepSeekPlanner({ apiKey: "test-only", taskContext: "找一件浅色纯棉 T 恤", profile: { required: ["cotton"], avoided: ["final sale"], soft: ["light colour"], about: ["Autumn static drives me mad"], currency: "CAD", perItemMax: 80, cartMax: 180 }, fetcher: async (_url, init) => { requestBody = JSON.parse(String(init?.body)); return response("search", { query: "shirt", reason: "寻找棉 T 恤" }); } });
   const action = await planner.next([]);
   assert.deepEqual(action, { type: "search", site: "mock.shop", domain: "mock.shop", query: "shirt", reason: "寻找棉 T 恤" });
-  assert.deepEqual(requestBody.tools.map((tool: any) => tool.function.name), ["search", "inspect", "read_reviews", "compare", "flag_data_issue", "add_cart", "verify_cart", "prepare_checkout", "stop"]);
+  assert.deepEqual(requestBody.tools.map((tool: any) => tool.function.name), ["search", "inspect", "read_reviews", "compare", "flag_data_issue", "suggest_item", "add_cart", "verify_cart", "prepare_checkout", "stop"]);
   assert.equal(requestBody.thinking.type, "disabled");
   assert.equal(requestBody.tool_choice, "required");
   assert.match(JSON.stringify(requestBody.messages), /浅色纯棉 T 恤/);
+  assert.match(JSON.stringify(requestBody.messages), /What I know about this person/);
+  assert.match(JSON.stringify(requestBody.messages), /suggest_item/);
   assert.equal(requestBody.tools[0].function.parameters.required.includes("site"), true);
   assert.deepEqual(planner.takeUsage(), { promptTokens: 100, cacheHitTokens: 60, cacheMissTokens: 40, completionTokens: 20 });
 });

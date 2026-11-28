@@ -105,6 +105,7 @@ export class MockShopAdapter implements SiteAdapter {
       case "prepare_checkout": { const handoff = await this.prepareCheckout(signal); return { summary: "已取得交给人的结账链接（未打开）", data: handoff, apiCalls: this.test ? 0 : 1, estimatedUsd: 0 }; }
       case "stop": return { summary: action.reason, apiCalls: 0, estimatedUsd: 0 };
       case "flag_data_issue": throw new Error("flag_data_issue 是本地记录，不应发送到商店适配器");
+      case "suggest_item": throw new Error("suggest_item 是本地记录，不应发送到商店适配器");
     }
   }
 }

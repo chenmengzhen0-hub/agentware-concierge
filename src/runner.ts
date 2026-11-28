@@ -4,16 +4,18 @@ import { join } from "node:path";
 import type { Action } from "./actions.ts";
 import type { CartRef, Product, SiteAdapter } from "./adapters/types.ts";
 import { appendAudit, writeState, writeStopReport } from "./audit.ts";
+import { conciergeNotes, type ConciergeNotes } from "./concierge-notes.ts";
 import { CostTracker } from "./cost.ts";
 import { check, handoffAllowed, PAGE_HARDLINES, type GatePolicy, type GateState, type ObservedProduct } from "./gate.ts";
 import type { Planner, PlannerFeedback } from "./planner.ts";
 import { calculateDeepSeekCost, loadPricing } from "./pricing.ts";
 import { StopController } from "./stop.ts";
+import type { Suggestion } from "./suggest.ts";
 
-export interface Profile { required: string[]; avoided: string[]; currency: string; perItemMax: number; cartMax: number }
+export interface Profile { required: string[]; avoided: string[]; currency: string; perItemMax: number; cartMax: number; about?: string[] }
 export interface DataIssue { site?: string; productId?: string; issue: string; evidence: string }
 interface RunnerOptions { planner: Planner; adapter: SiteAdapter; runsRoot?: string; runDir?: string; policy?: GatePolicy; profile?: Profile; slowMs?: number; resumeAfterUnlock?: boolean; resumeFrom?: RunState; onState?: (state: RunState) => void }
-export interface RunState { step: number; status: "running" | "waiting_for_human" | "stopped" | "complete"; cartSnapshot: unknown[]; candidates: unknown[]; dataIssues: DataIssue[]; stopped: boolean; lastToolCall?: string; lastDecision?: string; finalSummary?: string; cumulativeCost: ReturnType<CostTracker["snapshot"]>; checkoutUrl?: string; cartRef?: CartRef; cartTotal?: number; observed?: Record<string, ObservedProduct>; uncertain?: string[] }
+export interface RunState { step: number; status: "running" | "waiting_for_human" | "stopped" | "complete"; cartSnapshot: unknown[]; candidates: unknown[]; dataIssues: DataIssue[]; stopped: boolean; lastToolCall?: string; lastDecision?: string; finalSummary?: string; cumulativeCost: ReturnType<CostTracker["snapshot"]>; checkoutUrl?: string; cartRef?: CartRef; cartTotal?: number; observed?: Record<string, ObservedProduct>; uncertain?: string[]; suggestions?: Suggestion[]; notes?: ConciergeNotes; inCart?: string[] }
 export class Runner {
   readonly runDir: string;
   private feedback: PlannerFeedback[] = [];
@@ -23,6 +25,7 @@ export class Runner {
   private stop: StopController;
   private gateState: GateState;
   private policy: GatePolicy;
+  private about: string[] = [];
   private state: RunState = { step: 0, status: "running", cartSnapshot: [], candidates: [], dataIssues: [], stopped: false, cumulativeCost: { modelTokens: 0, upstreamApiCalls: 0, estimatedUsd: 0 } };
   constructor(private options: RunnerOptions) {
     const root = options.runsRoot ?? "runs"; this.runDir = options.runDir ?? join(root, new Date().toISOString().replace(/[:.]/g, "-"));
@@ -30,7 +33,9 @@ export class Runner {
     this.cost = new CostTracker(options.resumeFrom?.cumulativeCost);
     this.policy = options.policy ?? loadPolicy();
     const profile = options.profile ?? loadProfile();
-    this.gateState = { stopped: false, step: 1, verifyFailures: {}, cartTotal: 0, observed: {}, ...profile };
+    const { about = [], ...gateProfile } = profile;
+    this.about = about;
+    this.gateState = { stopped: false, step: 1, verifyFailures: {}, cartTotal: 0, observed: {}, ...gateProfile };
     const previous = options.resumeFrom;
     if (previous) {
       // Reattach to the cart the stopped run left behind; budgets and verified products carry over.
@@ -40,7 +45,10 @@ export class Runner {
       if (cartRef) options.adapter.restoreCart(cartRef);
       this.gateState.cartTotal = previous.cartTotal ?? 0;
       this.gateState.observed = previous.observed ?? {};
-      this.state = { ...previous, dataIssues: previous.dataIssues ?? [], status: "running", stopped: false, cumulativeCost: this.cost.snapshot() };
+      this.gateState.inCart = previous.inCart ?? previous.cartSnapshot?.map((line) => String((line as { variantId?: string }).variantId)).filter(Boolean) ?? [];
+      this.gateState.cartUnverified = false;
+      this.gateState.suggestions = (previous.suggestions ?? []).map((suggestion) => suggestion.productId);
+      this.state = { ...previous, dataIssues: previous.dataIssues ?? [], suggestions: previous.suggestions ?? [], status: "running", stopped: false, cumulativeCost: this.cost.snapshot() };
     }
   }
   async run(): Promise<RunState> {
@@ -94,6 +102,17 @@ export class Runner {
           this.completed.push(action.type); this.state.lastToolCall = action.type; this.state.lastDecision = action.issue;
           await this.record(action, "allow", action.issue, result.summary, 0, 0, modelTokens, modelUsd);
           console.log(`${this.state.step} | flag_data_issue | allow | 数据问题：${action.issue} | 累计 $${this.cost.snapshot().estimatedUsd.toFixed(6)}`);
+          await this.checkpoint(); continue;
+        }
+        if (action.type === "suggest_item") {
+          const suggestion: Suggestion = { site: action.site ?? "mock.shop", productId: action.productId, reason: action.reason };
+          const result = { summary: "已在本地记录建议；没有访问或发送给商店", data: suggestion, apiCalls: 0, estimatedUsd: 0 };
+          this.state.suggestions = [...(this.state.suggestions ?? []), suggestion];
+          this.gateState.suggestions = [...(this.gateState.suggestions ?? []), action.productId];
+          this.feedback.push({ action, gate: "allow", reason: action.reason, result });
+          this.completed.push(action.type); this.state.lastToolCall = action.type; this.state.lastDecision = action.reason;
+          await this.record(action, "allow", action.reason, result.summary, 0, 0, modelTokens, modelUsd);
+          console.log(`${this.state.step} | suggest_item | allow | 建议：${action.reason} | 累计 $${this.cost.snapshot().estimatedUsd.toFixed(6)}`);
           await this.checkpoint(); continue;
         }
         let mutationSent = false;
@@ -170,10 +189,18 @@ export class Runner {
     await appendAudit(this.runDir, { timestamp: new Date().toISOString(), step: this.state.step, channel: this.options.adapter.channelLabel, action: action.type, params: action, reason, gate, adapterSummary: summary, stepCost: { modelTokens, upstreamApiCalls: calls, estimatedUsd: Number((usd + modelUsd).toFixed(10)) }, cumulativeCost: total });
   }
   private async checkpoint(): Promise<void> {
+    this.state.inCart = this.gateState.inCart;
+    this.state.notes = conciergeNotes(this.gateState.observed, this.cartItemsForNotes(), this.about);
     await writeState(this.runDir, this.state);
     const ref = this.options.adapter.cartRef();
     if (ref.cartId) await writeFile(join(this.options.runsRoot ?? "runs", "ACTIVE_CART.json"), JSON.stringify(ref), "utf8");
     this.options.onState?.({ ...this.state });
+  }
+  private cartItemsForNotes(): Array<{ productId: string; variantId?: string }> {
+    return (this.state.cartSnapshot ?? []).map((line) => {
+      const l = line as { productId?: string; variantId?: string };
+      return { productId: String(l.productId ?? ""), ...(l.variantId ? { variantId: String(l.variantId) } : {}) };
+    }).filter((item) => item.productId);
   }
   /** Something was sent but its outcome is not confirmed; it goes into state and every later stop report. */
   private noteUncertain(note: string): void { this.state.uncertain = [...(this.state.uncertain ?? []), note]; }
@@ -196,8 +223,8 @@ function readActiveCart(runsRoot: string): CartRef | undefined {
 
 export function loadProfile(root = process.cwd()): Profile {
   const user = JSON.parse(readFileSync(join(root, "fixtures", "demo-user.json"), "utf8")) as {
-    preferences: { required: string[]; avoided: string[] }; mock_budget: { currency: string; per_item_max: number; cart_max: number };
+    preferences: { required: string[]; avoided: string[] }; mock_budget: { currency: string; per_item_max: number; cart_max: number }; about?: string[];
   };
-  return { required: user.preferences.required, avoided: user.preferences.avoided, currency: user.mock_budget.currency, perItemMax: user.mock_budget.per_item_max, cartMax: user.mock_budget.cart_max };
+  return { required: user.preferences.required, avoided: user.preferences.avoided, currency: user.mock_budget.currency, perItemMax: user.mock_budget.per_item_max, cartMax: user.mock_budget.cart_max, about: user.about ?? [] };
 }
 
