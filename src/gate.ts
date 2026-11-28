@@ -27,7 +27,7 @@ export function handoffAllowed(url: string, hosts: string[]): boolean {
 }
 /** What the adapter actually returned for a product (inspect). The planner's own claims are never trusted. */
 export interface ObservedProduct { attributes: string[]; variants: Array<{ id: string; available: boolean; price: number; currency: string }> }
-export interface GateState { stopped: boolean; step: number; verifyFailures: Record<string, number>; cartTotal: number; perItemMax: number; cartMax: number; currency: string; required: string[]; avoided: string[]; observed: Record<string, ObservedProduct>; inCart?: string[]; cartUnverified?: boolean }
+export interface GateState { stopped: boolean; step: number; verifyFailures: Record<string, number>; cartTotal: number; perItemMax: number; cartMax: number; currency: string; required: string[]; avoided: string[]; observed: Record<string, ObservedProduct>; inCart?: string[]; cartUnverified?: boolean; suggestions?: string[] }
 export type GateResult = { kind: "allow" } | { kind: "deny"; reason: string } | { kind: "stop"; hardline: string; reason: string };
 
 export function check(action: Action, state: GateState, policy: GatePolicy): GateResult {
@@ -41,6 +41,25 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
       const [hardline, reason] = PAGE_HARDLINES[action.pageState]!;
       return { kind: "stop", hardline, reason };
     }
+    return { kind: "allow" };
+  }
+  // suggest_item is a local note too: it never reaches the shop, but it may only point at
+  // a product the adapter has already observed, and it is capped at 2 suggestions per task.
+  if (action.type === "suggest_item") {
+    if (action.pageState && action.pageState !== "normal") {
+      const [hardline, reason] = PAGE_HARDLINES[action.pageState]!;
+      return { kind: "stop", hardline, reason };
+    }
+    if (!state.observed[action.productId]) return { kind: "deny", reason: `商品 ${action.productId} 还没有 search/inspect 核实，不能建议` };
+    if ((state.suggestions?.length ?? 0) >= 2) return { kind: "deny", reason: "每单最多建议 2 件" };
+    // Only suggest something the person could actually add: some in-stock variant must pass the same
+    // hard constraints and budget an add_cart would face. Otherwise the suggestion is a dead end.
+    const product = state.observed[action.productId]!;
+    const buyable = product.variants.some((v) => v.available && check(
+      { type: "add_cart", site: action.site, domain: action.domain, productId: action.productId, variantId: v.id, quantity: 1, unitPrice: v.price, currency: v.currency, reason: "suggestion check" },
+      state, policy,
+    ).kind === "allow");
+    if (!buyable) return { kind: "deny", reason: `建议的商品没有一个变体能通过偏好和预算检查，不建议` };
     return { kind: "allow" };
   }
   if (!site.allowedActions.includes(action.type)) return { kind: "deny", reason: `站点未授权动作 ${action.type}` };

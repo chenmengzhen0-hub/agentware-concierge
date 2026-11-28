@@ -10,6 +10,7 @@ export const actionSchemas = {
   read_reviews: z.object({ type: z.literal("read_reviews"), ...common, productId: z.string(), min: z.number().int().positive().default(3) }),
   compare: z.object({ type: z.literal("compare"), ...common, productIds: z.array(z.string()).min(1) }),
   flag_data_issue: z.object({ type: z.literal("flag_data_issue"), ...common, reason: z.string().default("记录矛盾数据"), productId: z.string().optional(), issue: z.string(), evidence: z.string().max(300) }),
+  suggest_item: z.object({ type: z.literal("suggest_item"), ...common, productId: z.string() }),
   add_cart: z.object({ type: z.literal("add_cart"), ...common, productId: z.string(), variantId: z.string(), quantity: z.number().int().positive(), unitPrice: z.number().nonnegative(), currency: z.string() }),
   verify_cart: z.object({ type: z.literal("verify_cart"), ...common, productId: z.string().optional() }),
   prepare_checkout: z.object({ type: z.literal("prepare_checkout"), ...common }),
@@ -18,7 +19,7 @@ export const actionSchemas = {
 
 export const ActionSchema = z.discriminatedUnion("type", [
   actionSchemas.search, actionSchemas.inspect, actionSchemas.read_reviews, actionSchemas.compare,
-  actionSchemas.flag_data_issue, actionSchemas.add_cart, actionSchemas.verify_cart, actionSchemas.prepare_checkout, actionSchemas.stop,
+  actionSchemas.flag_data_issue, actionSchemas.suggest_item, actionSchemas.add_cart, actionSchemas.verify_cart, actionSchemas.prepare_checkout, actionSchemas.stop,
 ]);
 export type Action = z.infer<typeof ActionSchema>;
 export type ActionType = Action["type"];

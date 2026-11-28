@@ -48,6 +48,7 @@ function sentence(entry, products = new Map()) {
   if (entry.action === "add_cart") return `Added the selected item (${p.variantId || "variant"}, ${money(p.currency, p.unitPrice)}) to your cart.`;
   if (entry.action === "verify_cart") return /一致|match/i.test(entry.adapterSummary || "") ? "Re-read the cart from the shop: it matches." : `The cart did not match: ${entry.adapterSummary || entry.reason}.`;
   if (entry.action === "flag_data_issue") return `I don't trust this listing: ${englishReason(entry.reason, "the product data conflicts")}.`;
+  if (entry.action === "suggest_item") return `Suggested something she might also need: ${englishReason(entry.reason, "a related item")}.`;
   if (entry.action === "prepare_checkout") return "Everything is checked. The shop's handoff link is ready for you.";
   if (entry.action === "stop" || entry.gate === "stop") return `I stopped: ${englishReason(entry.reason, "the task could not continue safely")}.`;
   return englishReason(entry.reason || entry.adapterSummary, `${entry.action} complete.`);
@@ -60,6 +61,11 @@ function selected(data) {
   const variant = product.variants?.find((item) => item.id === expected.variantId) || {};
   const add = [...(data.timeline || [])].reverse().find((item) => item.action === "add_cart");
   return { expected, product, variant, add };
+}
+
+function productTitle(data, productId) {
+  const product = (data.state?.candidates || []).find((item) => item.id === productId);
+  return product?.title || productId || "that item";
 }
 
 function renderRecommendation(data) {
@@ -75,10 +81,45 @@ function renderRecommendation(data) {
   body.append(node("h3", "", "Why this one"), node("p", "", englishReason(add?.reason, "It met the verified material, stock, size and item-price checks.").slice(0, 180)));
   const unmet = (data.timeline || []).map((e) => e.reason).filter((r) => /soft preference (?:not met|unmet)/i.test(r || ""));
   body.append(node("h3", "", "Not met"), node("p", "", unmet.length ? [...new Set(unmet)].join("; ") : "None recorded"));
+  const notes = data.state?.notes;
+  if (notes?.care?.length) {
+    body.append(node("h3", "", "Concierge notes"));
+    const list = node("div", "note-list");
+    for (const care of notes.care) list.append(node("p", "", `${productTitle(data, care.productId)}: ${care.excerpt}${care.conflict ? " — " + care.conflict : ""}`));
+    for (const pair of notes.pairs) list.append(node("p", "", `Together: ${pair.note}`));
+    body.append(list);
+  }
   const rating = product.rating;
   body.append(node("p", "rating", rating ? `★ ${rating.value} · ${rating.count} ratings · ${shop.name === "mock.shop" ? "demo reviews" : "rating summary, not individual reviews"}` : "No rating summary available"));
   const view = safeLink("View on store", product.productUrl, shop.productHosts || []); if (view) body.append(view);
   section.replaceChildren(media, body);
+}
+
+function renderSuggestions(data) {
+  const section = $("suggestions");
+  const suggestions = data.state?.suggestions || [];
+  const visible = suggestions.length > 0 && ["add_cart", "verify_cart", "prepare_checkout"].includes(data.state?.lastToolCall);
+  section.hidden = !visible; if (!visible) return;
+  const products = new Map((data.state?.candidates || []).map((p) => [p.id, p]));
+  const list = node("div", "suggest-list");
+  for (const suggestion of suggestions) {
+    const product = products.get(suggestion.productId) || {};
+    const observedVariants = data.state?.observed?.[suggestion.productId]?.variants || [];
+    const variant = product.variants?.find((v) => v.available) || observedVariants.find((v) => v.available);
+    const shop = shopByDomain.get(suggestion.site) || { imageHosts: [], hosts: [] };
+    const card = node("div", "suggest-card");
+    if (product.imageUrl && storeUrlAllowed(product.imageUrl, shop.imageHosts || shop.hosts)) { const image = node("img"); image.src = product.imageUrl; image.alt = product.title || suggestion.productId; card.append(image); }
+    const copy = node("div", "suggest-copy");
+    copy.append(node("p", "eyebrow", "You might also need"), node("h3", "", product.title || suggestion.productId));
+    if (variant) copy.append(node("p", "product-price", money(variant.currency, variant.price)));
+    copy.append(node("p", "muted", englishReason(suggestion.reason, "a related item")));
+    const button = node("button", "add-suggestion", "Add to cart");
+    button.disabled = Boolean(data.running);
+    button.onclick = () => post("/api/suggest/add", { productId: suggestion.productId });
+    copy.append(button);
+    card.append(copy); list.append(card);
+  }
+  section.replaceChildren(node("h2", "", "You might also need"), list);
 }
 
 function renderCart(data) {
@@ -122,7 +163,7 @@ export function render(data) {
   $("start").disabled = Boolean(data.running || data.recoverable); $("real-start").disabled = Boolean(data.running || data.recoverable); $("stop").disabled = !data.running; $("unlock").hidden = !(state.status === "stopped" || data.recoverable);
   const products = new Map((state.candidates || []).map((product) => [product.id, product]));
   const conversation = $("conversation"); conversation.replaceChildren(); if (!data.key?.hasKey) conversation.append(node("p", "message", "No API key yet, so I'm using the fixed demo flow.")); if (!timeline.length) conversation.append(node("p", "empty", "Tell me what you need. I’ll explain each step and stop before checkout.")); timeline.forEach((entry) => conversation.append(node("p", `message ${entry.gate === "deny" || entry.gate === "stop" ? "message-warning" : ""}`, sentence(entry, products)))); conversation.scrollTop = conversation.scrollHeight;
-  renderRecommendation(data); renderCart(data); renderIssues(data); renderStop(data);
+  renderRecommendation(data); renderSuggestions(data); renderCart(data); renderIssues(data); renderStop(data);
   $("metric-step").textContent = String(state.step || 0); $("metric-tool").textContent = state.lastToolCall || "—"; $("metric-decision").textContent = englishReason(state.lastDecision, state.lastToolCall ? `${state.lastToolCall} completed safely` : "No decision yet"); $("metric-cost").textContent = `${state.cumulativeCost?.modelTokens || 0} tokens · $${Number(state.cumulativeCost?.estimatedUsd || 0).toFixed(6)}`;
   const audit = $("audit-timeline"); audit.replaceChildren(); [...timeline].reverse().forEach((entry) => audit.append(auditEntry(entry))); if (!timeline.length) audit.append(node("p", "empty", "No audit entries yet.")); $("raw-stop-report").textContent = data.stopReport ? JSON.stringify(data.stopReport, null, 2) : "No stop report.";
 }

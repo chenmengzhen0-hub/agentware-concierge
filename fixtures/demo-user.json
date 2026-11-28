@@ -7,5 +7,11 @@
     "avoided": ["final sale", "men's"],
     "soft": ["light colour", "small logo", "soft and easy to wash"]
   },
+  "about": [
+    "Autumn static drives me mad",
+    "I never hand-wash anything",
+    "Sensitive skin; scratchy labels bother me",
+    "I mostly do pilates and walk to work"
+  ],
   "mock_budget": { "currency": "CAD", "per_item_max": 80, "cart_max": 180 }
 }
