@@ -93,9 +93,17 @@ Notes and limits:
 - `concierge_flag_data_issue` records the external agent's flag **directly** (still gated on verbatim evidence). The built-in DeepSeek planner's verifier and category sweep do not run on this entry: the external agent is the planner.
 - `concierge_stop` ends the current task; the next call starts a new run that has verified nothing yet. The human emergency stop (`npm run stop`) holds across runs: every tool call is refused until `npm run unlock`.
 - Search results are compact (id, title, attributes, variant prices and stock); `concierge_inspect` returns the full product. A result list that would pass 20,000 characters keeps whole items and says how many were left out, instead of cutting the JSON.
-- The server writes `runs/` under its working directory, so start it from the repo folder. The Codex snippet above assumes Codex launches it there; we only tested the stdio protocol with `scripts/mcp-smoke.ts` (MCP client SDK), not inside Codex.
+- The server writes `runs/` under its working directory, so start it from the repo folder. The Codex snippet above assumes Codex launches it there; it has not been tried inside Codex.
 - Defaults to `mock.shop`; set `CONCIERGE_SITE` to any other value to switch to the real stores (TALA / AYBL) via Shop MCP.
 - Smoke test: `npx tsx scripts/mcp-smoke.ts` (lists the tools, runs search → inspect → add_cart → verify_cart → prepare_checkout on mock.shop, then checks that stop and the emergency stop are enforced).
+
+**Tested:**
+
+| How | What happened |
+|---|---|
+| `scripts/mcp-smoke.ts` (MCP client SDK over stdio) | 11 tools listed; the full flow ended at the handoff link; after `concierge_stop` a new run denied an unverified add_cart; after `npm run stop` even a search was refused |
+| **Inside Claude Code** (2026-11-28, `claude mcp add concierge`, `MODEL=scripted`) | Claude Code drove one mock.shop task: `concierge_search` (the women's T-shirt, 12th result, was in the list) → `concierge_add_cart` straight away was **denied by the Gate** ("not inspected yet", with the next step) → `concierge_inspect` (100% organic cotton, CAD 40) → `concierge_add_cart` Medium / Ocean → `concierge_verify_cart` (read back, matches) → `concierge_prepare_checkout` (handoff link, not opened). Second task: `concierge_search` → `concierge_stop` mid-task (`concierge_status`: stopped, cart empty) → `concierge_add_cart` denied, because the new run had verified nothing. Every audit entry is stamped `entry: "mcp"`. |
+| Codex | not tried |
 
 ## Real stores (optional)
 
