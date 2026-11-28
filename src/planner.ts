@@ -2,7 +2,7 @@ import type { Action } from "./actions.ts";
 import type { AdapterResult, Product } from "./adapters/types.ts";
 import { hasTerm } from "./gate.ts";
 import { requiredTermVerdict } from "./terms.ts";
-import type { ModelUsage } from "./pricing.ts";
+import type { ModelUsage, SpendReserve } from "./pricing.ts";
 
 export interface PlannerFeedback { action: Action; gate: "allow" | "deny" | "stop"; reason: string; result?: AdapterResult }
 export interface Planner {
@@ -10,10 +10,13 @@ export interface Planner {
   takeUsage?(): { promptTokens: number; cacheHitTokens: number; cacheMissTokens: number; completionTokens: number };
   takeNotice?(): string | undefined;
   /**
-   * The runner's spend guard. A model-backed planner calls it with the request's worst-case cost before
-   * every request; it throws (SpendCapError) when that could exceed the cap, and the request is not sent.
+   * The runner's spend guard. A model-backed planner calls it with the request's worst-case reservation
+   * before every request; it throws (SpendCapError) when that could exceed the cap, and the request is not
+   * sent. `maxUsd` is present when the model has a unit price; `tokenCeiling` is always present.
    */
-  setSpendGuard?(guard: (maxUsd: number) => void): void;
+  setSpendGuard?(guard: (reserve: SpendReserve) => void): void;
+  /** The model name the planner bills against, when it is model-backed. */
+  modelName?(): string;
   /** Independent second look at a flag_data_issue claim before the runner records it. */
   verifyDataIssue?(input: { issue: string; evidence: string; context: string }, signal?: AbortSignal): Promise<{ confirmed: boolean; why: string; usage?: ModelUsage }>;
   /** Category-by-category sweep of one block of newly observed shop text (multiple answers, not one). */

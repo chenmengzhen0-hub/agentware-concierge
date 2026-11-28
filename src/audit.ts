@@ -1,12 +1,13 @@
 import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import type { CartLine } from "./adapters/types.ts";
 import type { StepCost } from "./cost.ts";
+import { loadPricing } from "./pricing.ts";
 import type { DataIssue } from "./runner.ts";
 
 export interface AuditEntry { timestamp: string; step: number; channel: string; entry?: "mcp"; action: string; params: unknown; reason: string; gate: string; adapterSummary: string; stepCost: StepCost; cumulativeCost: StepCost }
 export async function appendAudit(runDir: string, entry: AuditEntry): Promise<void> { await mkdir(runDir, { recursive: true }); await appendFile(`${runDir}/audit.jsonl`, `${JSON.stringify(redactSecrets(entry))}\n`, "utf8"); }
 export async function writeState(runDir: string, state: unknown): Promise<void> { await mkdir(runDir, { recursive: true }); await writeFile(`${runDir}/state.json`, `${JSON.stringify(redactSecrets(state), null, 2)}\n`, "utf8"); }
-export async function writeStopReport(runDir: string, report: { step: number; reason: string; hardline?: string; completed: string[]; cart: CartLine[]; uncertain: string[]; dataIssues?: DataIssue[]; dataCheck?: string; latencyMs?: number }): Promise<void> {
+export async function writeStopReport(runDir: string, report: { step: number; reason: string; hardline?: string; completed: string[]; cart: CartLine[]; uncertain: string[]; dataIssues?: DataIssue[]; dataCheck?: string; latencyMs?: number; cost?: StepCost }): Promise<void> {
   const safe = redactSecrets(report) as typeof report;
   const dataIssues = safe.dataIssues ?? [];
   const markdownText = (value: string) => value.replace(/\r?\n/g, " ").replace(/([\\`*_{}[\]()<>#+.!|>-])/g, "\\$1");
@@ -15,7 +16,9 @@ export async function writeStopReport(runDir: string, report: { step: number; re
     : (safe.dataCheck ?? "没有发现自相矛盾的商店数据");
   // Coverage gaps are reported even when issues were found: "no issue found" and "not checked" are different claims.
   const coverage = dataIssues.length && safe.dataCheck?.startsWith("not checked") ? `\n\n${markdownText(safe.dataCheck)}` : "";
-  const text = `# 停止报告\n\n- 停在步骤：${safe.step}\n- 原因：${safe.reason}\n- 硬线：${safe.hardline ?? "无"}\n- 停止延迟：${safe.latencyMs ?? "未测得"} ms\n- 已完成：${safe.completed.join(" → ") || "无"}\n- 当前购物车：${safe.cart.length ? JSON.stringify(safe.cart) : "空"}\n- 在途且结果不确定：${safe.uncertain.join("、") || "无"}\n\n## 数据问题\n\n${issues}${coverage}\n`;
+  const cost = safe.cost;
+  const costLine = cost ? (cost.costUnknown ? `cost unknown — capped at ${loadPricing().taskTokenLimit} tokens` : `${cost.modelTokens} tokens · $${cost.estimatedUsd.toFixed(6)}`) : undefined;
+  const text = `# 停止报告\n\n- 停在步骤：${safe.step}\n- 原因：${safe.reason}\n- 硬线：${safe.hardline ?? "无"}\n- 停止延迟：${safe.latencyMs ?? "未测得"} ms\n- 已完成：${safe.completed.join(" → ") || "无"}\n- 当前购物车：${safe.cart.length ? JSON.stringify(safe.cart) : "空"}\n- 在途且结果不确定：${safe.uncertain.join("、") || "无"}\n- 模型花费：${costLine ?? "无"}\n\n## 数据问题\n\n${issues}${coverage}\n`;
   await writeFile(`${runDir}/stop-report.md`, text, "utf8");
 }
 

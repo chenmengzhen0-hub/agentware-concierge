@@ -2,7 +2,9 @@ import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { MockShopAdapter } from "./adapters/mockshop.ts";
 import { ScriptedPlanner } from "./planner.ts";
-import { DeepSeekPlanner } from "./deepseek.ts";
+import { environmentConfig } from "./api-key.ts";
+import { ModelPlanner } from "./model-planner.ts";
+import { presetFor } from "./providers.ts";
 import { Runner, type RunState } from "./runner.ts";
 import { humanUnlock, setStop } from "./stop.ts";
 import { ShopMcpRouter } from "./adapters/shopmcp.ts";
@@ -36,7 +38,7 @@ if (command === "stop") {
   }
   const real = command === "demo-real" || command === "live-test-real";
   const planner = command === "live-test-ds"
-    ? new DeepSeekPlanner({ apiKey: process.env.DEEPSEEK_API_KEY ?? (() => { throw new Error("test:live:ds 需要 DEEPSEEK_API_KEY"); })(), profile: mockProfile() })
+    ? liveModelPlanner()
     : real ? new RealDemoPlanner() : new ScriptedPlanner();
   const runner = new Runner({ planner, adapter: real ? new ShopMcpRouter() : new MockShopAdapter(), runsRoot, slowMs, resumeAfterUnlock, resumeFrom, profile: real ? REAL_STORE_PROFILE : undefined });
   const state = await runner.run();
@@ -49,3 +51,11 @@ if (command === "stop") {
   console.error(`未知命令: ${command}`); process.exitCode = 1;
 }
 
+
+/** test:live:ds uses the developer environment route (MODEL_* or DEEPSEEK_API_KEY), so either protocol can be run live. */
+function liveModelPlanner(): ModelPlanner {
+  const config = environmentConfig();
+  if (!config) throw new Error("test:live:ds 需要 MODEL_API_KEY（可加 MODEL_PROTOCOL / MODEL_BASE_URL / MODEL_NAME）或 DEEPSEEK_API_KEY");
+  console.log(`模型：${config.protocol} · ${config.baseUrl} · ${config.model}`);
+  return new ModelPlanner({ ...config, profile: mockProfile(), extraBody: presetFor(config.protocol, config.baseUrl)?.extraBody });
+}

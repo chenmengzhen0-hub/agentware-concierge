@@ -28,6 +28,60 @@ const HOLD_BACK_KEY = "concierge-hold-back";
 const holdBackEnabled = () => { try { return localStorage.getItem(HOLD_BACK_KEY) === "1"; } catch { return false; } };
 const setHoldBack = (enabled) => { try { localStorage.setItem(HOLD_BACK_KEY, enabled ? "1" : "0"); } catch { /* storage unavailable */ } };
 
+let providers = [];
+const option = (value, label) => { const o = document.createElement("option"); o.value = value; o.textContent = label; return o; };
+const presetById = (id) => providers.find((p) => p.id === id);
+function currentModelValue() { return $("model").value === "__other__" ? $("model-other").value.trim() : $("model").value; }
+function syncModelInput() {
+  const other = $("model").value === "__other__";
+  $("model").hidden = other;
+  $("model-other").hidden = !other;
+}
+function fillModels(models, selected) {
+  const select = $("model"); select.replaceChildren();
+  for (const m of models) select.append(option(m, m));
+  select.append(option("__other__", "Other… (type any model name)"));
+  select.title = "These names are examples and may be out of date; choose Other… to type any model name.";
+  if (selected && models.includes(selected)) select.value = selected;
+  else select.value = "__other__";
+  $("model-other").value = selected && !models.includes(selected) ? selected : "";
+  syncModelInput();
+}
+function applyPreset() {
+  const p = presetById($("preset").value);
+  if (p) {
+    $("protocol").value = p.protocol; $("protocol").disabled = true;
+    $("base-url").value = p.baseUrl; $("base-url").readOnly = true;
+    fillModels(p.models, p.models[0] ?? "");
+  } else {
+    $("protocol").disabled = false; $("base-url").readOnly = false;
+    fillModels([], "");
+  }
+}
+function syncModelForm(status) {
+  const key = status || {};
+  const preset = providers.find((p) => p.protocol === key.protocol && p.baseUrl === key.baseUrl);
+  $("preset").value = preset ? preset.id : "custom";
+  if (preset) {
+    $("protocol").value = preset.protocol; $("protocol").disabled = true;
+    $("base-url").value = preset.baseUrl; $("base-url").readOnly = true;
+    fillModels(preset.models, key.model);
+  } else {
+    $("protocol").value = key.protocol || "openai"; $("protocol").disabled = false;
+    $("base-url").value = key.baseUrl || ""; $("base-url").readOnly = false;
+    fillModels([], key.model || "");
+  }
+}
+async function loadProviders() {
+  providers = await fetch("/api/providers").then((r) => r.json());
+  const preset = $("preset"); preset.replaceChildren();
+  for (const p of providers) preset.append(option(p.id, p.label));
+  preset.append(option("custom", "Custom"));
+  preset.addEventListener("change", applyPreset);
+  $("model").addEventListener("change", syncModelInput);
+  applyPreset();
+}
+
 function safeLink(label, value, hosts, className = "button-link") {
   if (!value || !storeUrlAllowed(value, hosts)) return null;
   const link = node("a", className, label);
@@ -319,14 +373,14 @@ function renderStop(data) {
 }
 function renderKey(status, running = false) {
   const key = status || { hasKey: false, source: "none", model: "scripted" };
-  if (!key.hasKey) $("key-status").textContent = "No key — running the fixed flow (MODEL=scripted)";
-  else if (key.source === "environment") $("key-status").textContent = `Key from environment · ends in ••••${key.last4} · model: ${key.model}`;
-  else $("key-status").textContent = `Key set · ends in ••••${key.last4} · model: ${key.model}`;
+  if (!key.hasKey) $("key-status").textContent = "No key — running the fixed flow";
+  else if (key.source === "environment") $("key-status").textContent = `Environment key · ${key.protocol} · ${key.model} · ends in ••••${key.last4}`;
+  else $("key-status").textContent = `Key set · ${key.protocol} · ${key.model} · ${key.baseUrl} · ends in ••••${key.last4}`;
   $("api-key").disabled = running;
   $("key-save").disabled = running;
   $("key-test").disabled = running || !key.hasKey;
   $("key-forget").disabled = running || key.source !== "interface";
-  $("key-forget").title = key.source === "environment" ? "Change DEEPSEEK_API_KEY and restart to remove an environment key." : "";
+  $("key-forget").title = key.source === "environment" ? "Change the environment variables and restart to remove an environment key." : "";
 }
 function auditEntry(entry) {
   const item = node("article", `audit-entry ${entry.gate === "allow" ? "" : "audit-warning"}`); item.append(node("strong", "", `Step ${entry.step} · ${entry.action} · Gate ${entry.gate}`), node("p", "", sentence(entry)));
@@ -342,18 +396,19 @@ export function render(data) {
   const products = new Map((state.candidates || []).map((product) => [product.id, product]));
   const conversation = $("conversation"); conversation.replaceChildren(); if (!data.key?.hasKey) conversation.append(node("p", "message", "No API key yet, so I'm using the fixed demo flow.")); if (!timeline.length) conversation.append(node("p", "empty", "Tell me what you need. I’ll explain each step and stop before checkout.")); timeline.forEach((entry) => conversation.append(node("p", `message ${entry.gate === "deny" || entry.gate === "stop" ? "message-warning" : ""}`, sentence(entry, products)))); conversation.scrollTop = conversation.scrollHeight;
   renderRecommendation(data); renderOptions(data); renderSuggestions(data); renderCart(data); renderIssues(data); renderStop(data);
-  $("metric-step").textContent = String(state.step || 0); $("metric-tool").textContent = state.lastToolCall || "—"; $("metric-decision").textContent = englishReason(state.lastDecision, state.lastToolCall ? `${state.lastToolCall} completed safely` : "No decision yet"); $("metric-cost").textContent = `${state.cumulativeCost?.modelTokens || 0} tokens · $${Number(state.cumulativeCost?.estimatedUsd || 0).toFixed(6)}`;
+  $("metric-step").textContent = String(state.step || 0); $("metric-tool").textContent = state.lastToolCall || "—"; $("metric-decision").textContent = englishReason(state.lastDecision, state.lastToolCall ? `${state.lastToolCall} completed safely` : "No decision yet"); const cost = state.cumulativeCost || {}; $("metric-cost").textContent = cost.costUnknown ? `cost unknown — capped at ${data.caps?.token ?? "N"} tokens` : `${cost.modelTokens || 0} tokens · $${Number(cost.estimatedUsd || 0).toFixed(6)}`;
   const audit = $("audit-timeline"); audit.replaceChildren(); [...timeline].reverse().forEach((entry) => audit.append(auditEntry(entry))); if (!timeline.length) audit.append(node("p", "empty", "No audit entries yet.")); $("raw-stop-report").textContent = data.stopReport ? JSON.stringify(data.stopReport, null, 2) : "No stop report.";
 }
 async function post(path, body) { const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) }); const result = await response.json(); if (!response.ok) window.alert(result.reason || result.error || "Request failed"); return result; }
 async function remove(path) { const response = await fetch(path, { method: "DELETE", headers: { "content-type": "application/json" }, body: "{}" }); const result = await response.json(); if (!response.ok) window.alert(result.error || "Request failed"); return response.ok ? result : null; }
 
 if (typeof document !== "undefined") {
+  await loadProviders();
   await loadShops();
   $("demo").onclick = async () => { $("task").value = (await fetch("/api/demo-user").then((r) => r.json())).task; }; $("start").onclick = () => post("/api/start", { task: $("task").value }); $("real-start").onclick = () => post("/api/start", { task: $("task").value, mode: "real" }); $("stop").onclick = () => post("/api/stop"); $("unlock").onclick = () => post("/api/unlock");
-  $("key-save").onclick = async () => { const input = $("api-key"); const response = await post("/api/key", { key: input.value }); if (response?.key) { input.value = ""; $("key-result").textContent = "Saved in server memory."; $("key-result").className = "key-result good"; renderKey(response.key); } };
+  $("key-save").onclick = async () => { const input = $("api-key"); const response = await post("/api/key", { protocol: $("protocol").value, baseUrl: $("base-url").value.trim(), model: currentModelValue(), key: input.value }); if (response?.key) { input.value = ""; $("key-result").textContent = "Saved in server memory."; $("key-result").className = "key-result good"; renderKey(response.key); syncModelForm(response.key); } };
   $("key-test").onclick = async () => { $("key-result").textContent = "Testing…"; $("key-result").className = "key-result"; const response = await post("/api/key/test"); const text = { usable: "Key is usable.", rejected: "Key was rejected (401).", network_error: "Network error while testing the key." }[response?.result] || "Could not test the key."; $("key-result").textContent = text; $("key-result").className = `key-result ${response?.result === "usable" ? "good" : "bad"}`; };
-  $("key-forget").onclick = async () => { const response = await remove("/api/key"); if (response?.key) { $("api-key").value = ""; $("key-result").textContent = "Interface key forgotten."; $("key-result").className = "key-result"; renderKey(response.key); } };
+  $("key-forget").onclick = async () => { const response = await remove("/api/key"); if (response?.key) { $("api-key").value = ""; $("key-result").textContent = "Interface key forgotten."; $("key-result").className = "key-result"; renderKey(response.key); syncModelForm(response.key); } };
   document.querySelectorAll("[data-tab]").forEach((button) => button.addEventListener("click", () => { document.querySelectorAll("[data-tab]").forEach((item) => item.classList.toggle("active", item === button)); $("concierge-page").hidden = button.dataset.tab !== "concierge"; $("audit-page").hidden = button.dataset.tab !== "audit"; }));
-  const events = new EventSource("/api/events"); events.onopen = () => $("connection-dot").classList.add("online"); events.onerror = () => $("connection-dot").classList.remove("online"); events.onmessage = (event) => render(JSON.parse(event.data)); fetch("/api/status").then((response) => response.json()).then(render);
+  const events = new EventSource("/api/events"); events.onopen = () => $("connection-dot").classList.add("online"); events.onerror = () => $("connection-dot").classList.remove("online"); events.onmessage = (event) => render(JSON.parse(event.data)); fetch("/api/status").then((response) => response.json()).then((data) => { render(data); syncModelForm(data.key); });
 }

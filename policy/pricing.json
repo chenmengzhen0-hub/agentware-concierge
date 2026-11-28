@@ -6,6 +6,10 @@
     "deepseek-flash": {
       "offPeak": { "inputCacheHit": 0.003, "inputCacheMiss": 0.15, "output": 0.6 },
       "peak": { "inputCacheHit": 0.006, "inputCacheMiss": 0.3, "output": 1.2 }
+    },
+    "deepseek-v4-pro": {
+      "offPeak": { "inputCacheHit": 0.022, "inputCacheMiss": 0.66, "output": 1.98 },
+      "peak": { "inputCacheHit": 0.044, "inputCacheMiss": 1.32, "output": 3.96 }
     }
   },
   "peakUtc": {
@@ -13,5 +17,6 @@
     "ranges": [[1, 4], [6, 10]],
     "note": "Chinese public holidays are off-peak; this local calculator conservatively uses peak weekday rates because it has no holiday calendar."
   },
-  "taskLimitUsd": 0.2
+  "taskLimitUsd": 0.2,
+  "taskTokenLimit": 400000
 }

@@ -7,6 +7,12 @@ export interface OpenAiTool {
   type: "function";
   function: { name: string; description: string; parameters: Record<string, unknown>; strict: true };
 }
+export interface AnthropicTool {
+  name: string;
+  description: string;
+  input_schema: Record<string, unknown>;
+}
+interface ModelToolSpec { name: string; description: string; parameters: Record<string, unknown> }
 
 export const descriptions: Record<keyof typeof actionSchemas, string> = {
   search: "Search the current shop for products.",
@@ -22,7 +28,8 @@ export const descriptions: Record<keyof typeof actionSchemas, string> = {
   stop: "Stop safely when the task cannot continue.",
 };
 
-export function openAiTools(): OpenAiTool[] {
+/** One generated JSON Schema per model-facing action, without the runner-owned fields (type/domain/pageState/reason). */
+function modelToolSpecs(): ModelToolSpec[] {
   return Object.entries(actionSchemas).filter(([name]) => name !== "remove_cart").map(([name, schema]) => {
     const json = z.toJSONSchema(schema, { target: "draft-7", unrepresentable: "any" }) as Record<string, any>;
     const properties = { ...(json.properties ?? {}) };
@@ -33,15 +40,23 @@ export function openAiTools(): OpenAiTool[] {
     if (name === "flag_data_issue") { delete properties.reason; removed.add("reason"); }
     const required = [...new Set([...(json.required ?? []).filter((field: string) => !removed.has(field)), "site"])];
     return {
-      type: "function",
-      function: {
-        name,
-        description: descriptions[name as keyof typeof actionSchemas],
-        parameters: { ...json, properties, required, additionalProperties: false },
-        strict: true,
-      },
+      name,
+      description: descriptions[name as keyof typeof actionSchemas],
+      parameters: { ...json, properties, required, additionalProperties: false },
     };
   });
+}
+
+export function openAiTools(): OpenAiTool[] {
+  return modelToolSpecs().map(({ name, description, parameters }) => ({
+    type: "function",
+    function: { name, description, parameters, strict: true },
+  }));
+}
+
+/** The same tool catalog in Anthropic Messages format; generated from actions.ts, never hand-written. */
+export function anthropicTools(): AnthropicTool[] {
+  return modelToolSpecs().map(({ name, description, parameters }) => ({ name, description, input_schema: parameters }));
 }
 
 export async function exportOpenAiTools(path = "tools.openai.json"): Promise<void> {

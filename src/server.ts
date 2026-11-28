@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Action } from "./actions.ts";
 import { MockShopAdapter } from "./adapters/mockshop.ts";
-import { DeepSeekPlanner } from "./deepseek.ts";
+import { ModelPlanner } from "./model-planner.ts";
 import type { Planner } from "./planner.ts";
 import { ScriptedPlanner, SuggestedAddPlanner } from "./planner.ts";
 import { Runner, loadPolicy, loadProfile } from "./runner.ts";
@@ -16,21 +16,30 @@ import { ShopMcpRouter } from "./adapters/shopmcp.ts";
 import { RealDemoPlanner } from "./real-planner.ts";
 import { mockProfile, REAL_STORE_PROFILE } from "./profiles.ts";
 import { buildSuggestedAddAction } from "./suggest.ts";
-import { ApiKeyStore } from "./api-key.ts";
+import { ApiKeyStore, environmentConfig } from "./api-key.ts";
+import { loadPricing } from "./pricing.ts";
+import { loadProviders, presetFor } from "./providers.ts";
 import { rejectConsoleRequest } from "./local-console.ts";
 
 const root = process.cwd();
 const runsRoot = process.env.RUNS_ROOT ? join(root, process.env.RUNS_ROOT) : join(root, "runs");
 const clients = new Set<ServerResponse>();
-const apiKeys = new ApiKeyStore(process.env.DEEPSEEK_API_KEY);
+const apiKeys = new ApiKeyStore(environmentConfig());
 
 function plannerFor(task?: string, realMode = false): Planner {
-  const configured = process.env.MODEL;
-  if (configured && configured !== "deepseek" && configured !== "scripted") throw new Error(`MODEL 只支持 deepseek 或 scripted，收到 ${configured}`);
-  const apiKey = apiKeys.value();
-  const useDeepSeek = configured !== "scripted" && Boolean(apiKey);
-  if (!useDeepSeek) return realMode ? new RealDemoPlanner() : new ScriptedPlanner();
-  return new DeepSeekPlanner({ apiKey: apiKey!, taskContext: task, realMode, profile: realMode ? REAL_STORE_PROFILE : mockProfile() });
+  const config = apiKeys.config();
+  const useModel = process.env.MODEL !== "scripted" && Boolean(config);
+  if (!useModel) return realMode ? new RealDemoPlanner() : new ScriptedPlanner();
+  return new ModelPlanner({
+    protocol: config!.protocol,
+    baseUrl: config!.baseUrl,
+    model: config!.model,
+    apiKey: config!.apiKey,
+    taskContext: task,
+    realMode,
+    profile: realMode ? REAL_STORE_PROFILE : mockProfile(),
+    extraBody: presetFor(config!.protocol, config!.baseUrl)?.extraBody,
+  });
 }
 
 const service = new ConciergeService({
@@ -144,7 +153,7 @@ async function snapshot() {
     : undefined;
   const full = latest.runDir ? handoffs.get(latest.runDir) : undefined;
   const state = full && latest.state ? { ...latest.state, checkoutUrl: full } : latest.state;
-  return { running: service.isRunning(), recoverable: !service.isRunning() && latest.state?.status === "running", key: apiKeys.status(), ...latest, state, stopReport };
+  return { running: service.isRunning(), recoverable: !service.isRunning() && latest.state?.status === "running", key: apiKeys.status(), caps: { usd: loadPricing().taskLimitUsd, token: loadPricing().taskTokenLimit }, ...latest, state, stopReport };
 }
 async function latestRun(): Promise<{ runDir?: string; state?: any; timeline: any[] }> {
   const names = (await readdir(runsRoot, { withFileTypes: true }).catch(() => []))
@@ -187,12 +196,13 @@ const server = createServer(async (request, response) => {
       return json(response, 200, Object.keys(sites).map((domain) => ({ domain, ...shopPresentation[domain], hosts: sites[domain]?.handoffHosts ?? [] })).filter((shop) => shop.name));
     }
     if (request.method === "GET" && url.pathname === "/api/status") return json(response, 200, await snapshot());
+    if (request.method === "GET" && url.pathname === "/api/providers") return json(response, 200, loadProviders());
     if (request.method === "GET" && url.pathname === "/api/demo-user") return json(response, 200, JSON.parse(await readFile(join(root, "fixtures", "demo-user.json"), "utf8")));
     if (request.method === "GET" && url.pathname === "/api/events") { response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" }); clients.add(response); response.write(`data: ${JSON.stringify(await snapshot())}\n\n`); request.on("close", () => clients.delete(response)); return; }
     if (request.method === "POST" && url.pathname === "/api/key") {
       if (service.isRunning()) return json(response, 409, { error: "A task is running; the key cannot be changed." });
       const body = await readJsonBody(request);
-      try { apiKeys.set(body.key); } catch { return json(response, 400, { error: "API key must be 20–200 visible ASCII characters." }); }
+      try { apiKeys.set(body); } catch (error) { return json(response, 400, { error: error instanceof Error ? error.message : "Invalid model config." }); }
       await broadcast(); return json(response, 200, { key: apiKeys.status() });
     }
     if (request.method === "POST" && url.pathname === "/api/key/test") {
@@ -200,7 +210,7 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === "DELETE" && url.pathname === "/api/key") {
       if (service.isRunning()) return json(response, 409, { error: "A task is running; the key cannot be changed." });
-      if (apiKeys.status().source === "environment") return json(response, 409, { error: "The environment key cannot be cleared here; change DEEPSEEK_API_KEY and restart." });
+      if (apiKeys.status().source === "environment") return json(response, 409, { error: "The environment key cannot be cleared here; change the environment variables and restart." });
       apiKeys.forget(); await broadcast(); return json(response, 200, { key: apiKeys.status() });
     }
     if (request.method === "POST" && url.pathname === "/api/start") { const body = await readJsonBody(request); const result = await service.startRun({ task: typeof body.task === "string" ? body.task : undefined, mode: body.mode === "real" ? "real" : "mock" }); await broadcast(); return json(response, result.accepted ? 202 : 409, result); }
