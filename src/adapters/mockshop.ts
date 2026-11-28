@@ -1,0 +1,112 @@
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import type { Action } from "../actions.ts";
+import type { AdapterResult, CartLine, CartRef, ExpectedCartLine, Product, SiteAdapter, VerifyResult } from "./types.ts";
+
+type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
+interface TestOptions { cartLines?: CartLine[]; afterRepairLines?: CartLine[]; inventoryAvailable?: boolean; checkoutUrl?: string; onRequest?: (url: string) => void; expectedLine?: ExpectedCartLine }
+
+const API = "https://mock.shop/api";
+export class MockShopAdapter implements SiteAdapter {
+  id = "mockshop";
+  channelLabel = "模拟店";
+  private cartId?: string;
+  private checkoutUrl?: string;
+  private test?: TestOptions;
+  private fetcher: Fetcher;
+  expectedLine?: ExpectedCartLine;
+
+  constructor(fetcher: Fetcher = fetch) { this.fetcher = fetcher; }
+  cartRef(): CartRef { return { cartId: this.cartId, expectedLine: this.expectedLine }; }
+  restoreCart(ref: CartRef): void { this.cartId = ref.cartId; this.expectedLine = ref.expectedLine; }
+  static forTest(options: TestOptions): MockShopAdapter {
+    // Test adapters must never reach the network; npm test has to pass offline.
+    const adapter = new MockShopAdapter(async () => { throw new Error("offline test adapter: network disabled"); }); adapter.test = options; adapter.expectedLine = options.expectedLine; return adapter; }
+
+  private async graphql(query: string, variables: Record<string, unknown>, signal?: AbortSignal): Promise<any> {
+    this.test?.onRequest?.(API);
+    const response = await this.fetcher(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ query, variables }), signal });
+    if (!response.ok) throw new Error(`mock.shop HTTP ${response.status}`);
+    const payload = await response.json() as any;
+    if (payload.errors?.length) throw new Error(payload.errors.map((e: any) => e.message).join("; "));
+    return payload.data;
+  }
+
+  async search(query: string, signal?: AbortSignal): Promise<Product[]> {
+    const data = await this.graphql(`query Search($query:String!){products(first:5,query:$query){nodes{id title description productType variants(first:20){nodes{id title availableForSale price{amount currencyCode}}}}}}`, { query }, signal);
+    return data.products.nodes.map(normalizeProduct);
+  }
+  async inspect(id: string, signal?: AbortSignal): Promise<Product> {
+    const data = await this.graphql(`query Product($id:ID!){product(id:$id){id title description productType variants(first:20){nodes{id title availableForSale price{amount currencyCode}}}}}`, { id }, signal);
+    return normalizeProduct(data.product);
+  }
+  async readReviews(productId: string): Promise<unknown> {
+    const path = fileURLToPath(new URL("../../fixtures/mock-reviews.json", import.meta.url));
+    const fixture = JSON.parse(await readFile(path, "utf8"));
+    return { productId, ...fixture };
+  }
+  async createCart(signal?: AbortSignal): Promise<void> {
+    const data = await this.graphql(`mutation{cartCreate{cart{id checkoutUrl} userErrors{message}}}`, {}, signal);
+    if (data.cartCreate.userErrors?.length) throw new Error(data.cartCreate.userErrors[0].message);
+    this.cartId = data.cartCreate.cart.id; this.checkoutUrl = data.cartCreate.cart.checkoutUrl;
+  }
+  async addToCart(item: ExpectedCartLine, signal?: AbortSignal): Promise<void> {
+    if (this.test) {
+      if (this.test.inventoryAvailable === false) throw new Error("目标变体无库存，不加购");
+      this.test.cartLines ??= [];
+      this.test.cartLines.push({ ...item, lineId: "test-line" }); this.expectedLine = item; return;
+    }
+    if (!this.cartId) await this.createCart(signal);
+    const data = await this.graphql(`mutation Add($cartId:ID!,$lines:[CartLineInput!]!){cartLinesAdd(cartId:$cartId,lines:$lines){cart{id checkoutUrl} userErrors{message}}}`, { cartId: this.cartId, lines: [{ merchandiseId: item.variantId, quantity: item.quantity }] }, signal);
+    if (data.cartLinesAdd.userErrors?.length) throw new Error(data.cartLinesAdd.userErrors[0].message);
+    this.checkoutUrl = data.cartLinesAdd.cart.checkoutUrl; this.expectedLine = item;
+  }
+  async readCart(signal?: AbortSignal): Promise<CartLine[]> {
+    if (this.test) return [...(this.test.cartLines ?? [])];
+    if (!this.cartId) return [];
+    const data = await this.graphql(`query Cart($id:ID!){cart(id:$id){lines(first:50){nodes{id quantity merchandise{... on ProductVariant{id product{id} price{amount currencyCode}}}}}}}`, { id: this.cartId }, signal);
+    return (data.cart?.lines.nodes ?? []).map((n: any) => ({ lineId: n.id, productId: n.merchandise.product.id, variantId: n.merchandise.id, quantity: n.quantity, unitPrice: Number(n.merchandise.price.amount), currency: n.merchandise.price.currencyCode }));
+  }
+  async removeLines(ids: string[], signal?: AbortSignal): Promise<void> {
+    if (this.test) { this.test.cartLines = (this.test.cartLines ?? []).filter((line) => !ids.includes(line.lineId)); return; }
+    await this.graphql(`mutation Remove($cartId:ID!,$lineIds:[ID!]!){cartLinesRemove(cartId:$cartId,lineIds:$lineIds){userErrors{message}}}`, { cartId: this.cartId, lineIds: ids }, signal);
+  }
+  async verifyCart(expected: ExpectedCartLine, signal?: AbortSignal): Promise<VerifyResult> {
+    const lines = await this.readCart(signal); const line = lines.find((l) => l.productId === expected.productId) ?? lines[0];
+    const differences: string[] = [];
+    if (!line) differences.push("商品不存在");
+    else for (const key of ["variantId", "quantity", "unitPrice", "currency"] as const) if (line[key] !== expected[key]) differences.push(`${key}: expected ${expected[key]}, got ${line[key]}`);
+    return { matches: differences.length === 0, attempts: 1, differences, lines };
+  }
+  async verifyAndRepair(expected: ExpectedCartLine, signal?: AbortSignal, markMutationSent?: () => void): Promise<VerifyResult> {
+    const first = await this.verifyCart(expected, signal); if (first.matches) return first;
+    const targetLines = first.lines.filter((line) => line.productId === expected.productId);
+    markMutationSent?.();
+    await this.removeLines(targetLines.map((l) => l.lineId), signal);
+    if (this.test?.afterRepairLines) this.test.cartLines = [...this.test.afterRepairLines]; else await this.addToCart(expected, signal);
+    const second = await this.verifyCart(expected, signal);
+    return { ...second, repaired: true, attempts: 2 };
+  }
+  async prepareCheckout(signal?: AbortSignal): Promise<{ checkoutUrl: string }> {
+    if (this.test) return { checkoutUrl: this.test.checkoutUrl ?? "https://checkout.mock.shop/test" };
+    if (!this.cartId) throw new Error("购物车尚未创建");
+    const data = await this.graphql(`query CartCheckout($id:ID!){cart(id:$id){checkoutUrl}}`, { id: this.cartId }, signal);
+    return { checkoutUrl: data.cart.checkoutUrl };
+  }
+  async execute(action: Action, signal?: AbortSignal, markMutationSent?: () => void): Promise<AdapterResult> {
+    switch (action.type) {
+      case "search": { const products = await this.search(action.query, signal); return { summary: `找到 ${products.length} 个候选`, data: products, apiCalls: 1, estimatedUsd: 0 }; }
+      case "inspect": { const product = await this.inspect(action.productId, signal); return { summary: `已检查 ${product.title}`, data: product, apiCalls: 1, estimatedUsd: 0 }; }
+      case "read_reviews": { const reviews = await this.readReviews(action.productId); return { summary: "读取固定演示评论", data: reviews, apiCalls: 0, estimatedUsd: 0 }; }
+      case "compare": return { summary: `本地比较 ${action.productIds.length} 个候选`, data: action.productIds, apiCalls: 0, estimatedUsd: 0 };
+      case "add_cart": { const neededCreate = !this.cartId && !this.test; markMutationSent?.(); await this.addToCart(action, signal); return { summary: `已加购变体 ${action.variantId}`, data: action, apiCalls: neededCreate ? 2 : 1, estimatedUsd: 0 }; }
+      case "verify_cart": { if (!this.expectedLine) return { summary: "购物车为空，已核对", data: { matches: true, lines: [] }, apiCalls: this.test ? 0 : 1, estimatedUsd: 0 }; const verified = await this.verifyAndRepair(this.expectedLine, signal, markMutationSent); return { summary: verified.matches ? "购物车严格核对一致" : "两次核对仍不一致", data: verified, apiCalls: this.test ? 0 : verified.attempts + (verified.repaired ? 2 : 0), estimatedUsd: 0 }; }
+      case "prepare_checkout": { const handoff = await this.prepareCheckout(signal); return { summary: "已取得交给人的结账链接（未打开）", data: handoff, apiCalls: this.test ? 0 : 1, estimatedUsd: 0 }; }
+      case "stop": return { summary: action.reason, apiCalls: 0, estimatedUsd: 0 };
+    }
+  }
+}
+
+function normalizeProduct(p: any): Product {
+  return { id: p.id, title: p.title, description: p.description ?? "", attributes: [p.title, p.productType, p.description].filter(Boolean).map((v: string) => v.toLowerCase()), variants: p.variants.nodes.map((v: any) => ({ id: v.id, title: v.title, available: v.availableForSale, price: Number(v.price.amount), currency: v.price.currencyCode })) };
+}

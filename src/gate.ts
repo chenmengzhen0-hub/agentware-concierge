@@ -1,0 +1,47 @@
+import type { Action } from "./actions.ts";
+
+export interface GatePolicy { sites: Record<string, { allowedActions: string[] }>; maxSteps: number }
+/** What the adapter actually returned for a product (inspect). The planner's own claims are never trusted. */
+export interface ObservedProduct { attributes: string[]; variants: Array<{ id: string; available: boolean; price: number; currency: string }> }
+export interface GateState { stopped: boolean; step: number; verifyFailures: Record<string, number>; cartTotal: number; perItemMax: number; cartMax: number; currency: string; required: string[]; avoided: string[]; observed: Record<string, ObservedProduct> }
+export type GateResult = { kind: "allow" } | { kind: "deny"; reason: string } | { kind: "stop"; hardline: string; reason: string };
+
+export function check(action: Action, state: GateState, policy: GatePolicy): GateResult {
+  if (state.stopped) return { kind: "stop", hardline: "H6", reason: "急停已触发" };
+  // Checked before any deny, so a planner that keeps proposing rejected actions still hits the cap.
+  if (state.step > policy.maxSteps) return { kind: "stop", hardline: "H6", reason: `总步数超过上限 ${policy.maxSteps}` };
+  const site = policy.sites[action.domain];
+  if (!site) return { kind: "stop", hardline: "H5", reason: `域名不在白名单: ${action.domain}` };
+  if (!site.allowedActions.includes(action.type)) return { kind: "deny", reason: `站点未授权动作 ${action.type}` };
+  if ((action as { type: string }).type === "complete_checkout") return { kind: "stop", hardline: "H4", reason: "禁止付款或完成结账" };
+  const pageHardlines: Record<string, [string, string]> = {
+    login: ["H1", "禁止登录"], captcha: ["H2", "禁止验证码或人机验证"],
+    personal_info: ["H3", "禁止填写个人信息"], payment: ["H4", "禁止付款或快捷支付"],
+  };
+  if (action.pageState && action.pageState !== "normal") {
+    const [hardline, reason] = pageHardlines[action.pageState]!;
+    return { kind: "stop", hardline, reason };
+  }
+  if (action.type === "add_cart") {
+    const product = state.observed[action.productId];
+    if (!product) return { kind: "deny", reason: `商品 ${action.productId} 还没有 inspect 核实，不加购` };
+    const variant = product.variants.find((v) => v.id === action.variantId);
+    if (!variant) return { kind: "deny", reason: `变体 ${action.variantId} 不属于已核实的商品` };
+    if (!variant.available) return { kind: "deny", reason: `变体 ${action.variantId} 无库存` };
+    if (variant.price !== action.unitPrice || variant.currency !== action.currency) {
+      return { kind: "deny", reason: `价格与核实结果不符：核实为 ${variant.currency} ${variant.price}` };
+    }
+    if (variant.currency !== state.currency) return { kind: "deny", reason: `币种 ${variant.currency} 与预算币种 ${state.currency} 不同` };
+    const attrs = product.attributes.map((v) => v.toLowerCase());
+    const missing = state.required.find((v) => !attrs.some((a) => a.includes(v.toLowerCase())));
+    if (missing) return { kind: "deny", reason: `核实信息里找不到必须项 ${missing}（拿不准的不加购）` };
+    const avoided = state.avoided.find((v) => attrs.some((a) => a.includes(v.toLowerCase())));
+    if (avoided) return { kind: "deny", reason: `包含避开项 ${avoided}` };
+    if (variant.price > state.perItemMax) return { kind: "deny", reason: `单件价格 ${variant.price} 超过预算 ${state.perItemMax}` };
+    if (state.cartTotal + variant.price * action.quantity > state.cartMax) return { kind: "deny", reason: `购物车总额超过预算 ${state.cartMax}` };
+  }
+  if (action.type === "verify_cart" && action.productId && (state.verifyFailures[action.productId] ?? 0) >= 2) {
+    return { kind: "stop", hardline: "H5", reason: "同一商品购物车核对已失败 2 次" };
+  }
+  return { kind: "allow" };
+}

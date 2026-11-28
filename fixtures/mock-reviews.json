@@ -1,0 +1,9 @@
+{
+  "_note": "固定演示数据；不是 mock.shop 的真实评论",
+  "sampleCount": 3,
+  "reviews": [
+    { "rating": 5, "text": "面料柔软，日常穿舒服。" },
+    { "rating": 4, "text": "尺码正常，洗后保持得不错。" },
+    { "rating": 4, "text": "颜色和图片接近，版型宽松。" }
+  ]
+}
