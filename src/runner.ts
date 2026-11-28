@@ -7,9 +7,9 @@ import { appendAudit, writeState, writeStopReport } from "./audit.ts";
 import { conciergeNotes, type ConciergeNotes } from "./concierge-notes.ts";
 import { CostTracker } from "./cost.ts";
 import { computeChecks, formatChecks } from "./data-checks.ts";
-import { check, excerptsOf, foldWhitespace, handoffAllowed, PAGE_HARDLINES, type GatePolicy, type GateState, type ObservedProduct } from "./gate.ts";
+import { check, excerptsOf, foldWhitespace, handoffAllowed, PAGE_HARDLINES, productKey, type GatePolicy, type GateState, type ObservedProduct } from "./gate.ts";
 import type { Planner, PlannerFeedback } from "./planner.ts";
-import { calculateDeepSeekCost, loadPricing, type ModelUsage } from "./pricing.ts";
+import { calculateDeepSeekCost, loadPricing, SpendCapError, type ModelUsage } from "./pricing.ts";
 import { buildRecommendation, type Recommendation } from "./recommendation.ts";
 import type { Review } from "./reviews.ts";
 import { StopController } from "./stop.ts";
@@ -18,7 +18,7 @@ import type { Suggestion } from "./suggest.ts";
 export interface Profile { required: string[]; avoided: string[]; currency: string; perItemMax: number; cartMax: number; about?: string[]; heightCm?: number; usualSize?: string }
 export interface DataIssue { site?: string; productId?: string; issue: string; evidence: string }
 interface RunnerOptions { planner: Planner; adapter: SiteAdapter; runsRoot?: string; runDir?: string; policy?: GatePolicy; profile?: Profile; slowMs?: number; resumeAfterUnlock?: boolean; resumeFrom?: RunState; onState?: (state: RunState) => void; entry?: "mcp" }
-export interface RunState { step: number; status: "running" | "waiting_for_human" | "stopped" | "complete"; cartSnapshot: unknown[]; candidates: unknown[]; dataIssues: DataIssue[]; stopped: boolean; lastToolCall?: string; lastDecision?: string; finalSummary?: string; cumulativeCost: ReturnType<CostTracker["snapshot"]>; checkoutUrl?: string; cartRef?: CartRef; cartTotal?: number; observed?: Record<string, ObservedProduct>; observedText?: string[]; uncertain?: string[]; suggestions?: Suggestion[]; notes?: ConciergeNotes; inCart?: string[]; addCartReason?: string; handoffReason?: string; reviews?: Record<string, Review[]>; recommendation?: Recommendation }
+export interface RunState { step: number; status: "running" | "waiting_for_human" | "stopped" | "complete"; cartSnapshot: unknown[]; candidates: unknown[]; dataIssues: DataIssue[]; stopped: boolean; lastToolCall?: string; lastDecision?: string; finalSummary?: string; cumulativeCost: ReturnType<CostTracker["snapshot"]>; checkoutUrl?: string; cartRef?: CartRef; cartTotal?: number; observed?: Record<string, ObservedProduct>; observedText?: string[]; uncertain?: string[]; suggestions?: Suggestion[]; notes?: ConciergeNotes; inCart?: string[]; addCartReason?: string; handoffReason?: string; reviews?: Record<string, Review[]>; recommendation?: Recommendation; notChecked?: string[]; observedTextBy?: Record<string, string[]> }
 export class Runner {
   readonly runDir: string;
   private feedback: PlannerFeedback[] = [];
@@ -26,9 +26,13 @@ export class Runner {
   private swept = new Set<string>();
   /** The same shop text with line breaks kept, so tables can be checked row by row. */
   private rawObserved: string[] = [];
+  /** Unfolded text per productKey(domain, productId), for checks about one product. */
+  private rawByProduct: Record<string, string[]> = {};
   private completed: string[] = [];
   private cost: CostTracker;
   private peakReserveUsd = 0;
+  /** Worst-case cost of model requests already sent but not yet settled against their actual usage. */
+  private pendingReserveUsd = 0;
   private stop: StopController;
   private gateState: GateState;
   private policy: GatePolicy;
@@ -51,7 +55,7 @@ export class Runner {
     this.about = about;
     this.heightCm = profile.heightCm;
     this.usualSize = profile.usualSize;
-    this.gateState = { stopped: false, step: 1, verifyFailures: {}, cartTotal: 0, observed: {}, observedText: [], dataIssues: [], ...gateProfile };
+    this.gateState = { stopped: false, step: 1, verifyFailures: {}, cartTotal: 0, observed: {}, observedText: [], observedTextBy: {}, dataIssues: [], ...gateProfile };
     const previous = options.resumeFrom;
     if (previous) {
       // Reattach to the cart the stopped run left behind; budgets and verified products carry over.
@@ -62,6 +66,8 @@ export class Runner {
       this.gateState.cartTotal = previous.cartTotal ?? 0;
       this.gateState.observed = previous.observed ?? {};
       this.gateState.observedText = previous.observedText ?? [];
+      // A state written before per-product text existed has none; the Gate then falls back to all observed text.
+      this.gateState.observedTextBy = previous.observedTextBy;
       this.gateState.dataIssues = (previous.dataIssues ?? []).map((item) => ({ productId: item.productId, evidence: item.evidence }));
       this.gateState.inCart = previous.inCart ?? previous.cartSnapshot?.map((line) => String((line as { variantId?: string }).variantId)).filter(Boolean) ?? [];
       this.gateState.cartUnverified = false;
@@ -74,6 +80,7 @@ export class Runner {
       this.reviews = previous.reviews ?? {};
       this.state = { ...previous, dataIssues: previous.dataIssues ?? [], suggestions: previous.suggestions ?? [], status: "running", stopped: false, cumulativeCost: this.cost.snapshot() };
     }
+    options.planner.setSpendGuard?.((maxUsd) => this.reserveSpend(maxUsd));
   }
   async run(): Promise<RunState> {
     await mkdir(this.runDir, { recursive: true });
@@ -85,7 +92,10 @@ export class Runner {
         // sent=true: once a model request is out, cancelling it may still be billed, so a stop lists it as uncertain.
         try { action = forced ?? await this.stop.runTracked("DS 模型请求（取消后可能仍计费，金额不确定）", !forced, (signal) => this.options.planner.next(this.feedback, signal)); }
         catch (error) {
-          const reason = await this.stop.isStopped() ? "急停：正在进行的模型请求已取消" : `模型调用失败：${error instanceof Error ? error.message : String(error)}`;
+          // A failed or cancelled request may still be billed: its whole reservation counts as spent.
+          this.options.planner.takeUsage?.();
+          this.settleSpend(undefined);
+          const reason = await this.stop.isStopped() ? "急停：正在进行的模型请求已取消" : error instanceof SpendCapError ? error.message : `模型调用失败：${error instanceof Error ? error.message : String(error)}`;
           const stoppedAction: Action = { type: "stop", site: "mock.shop", domain: this.options.adapter.id === "mockshop" ? "mock.shop" : "wearetala.myshopify.com", reason };
           await this.record(stoppedAction, "stop", reason, "模型请求已取消或失败", 0, 0);
           await this.halt(reason, "H6");
@@ -106,14 +116,14 @@ export class Runner {
             await this.record(action, "notice", notice, notice, 0, 0, priced.totalTokens, priced.usd);
           }
           // The bill uses the actual time-of-day rate; the cap reserves at the peak rate so it never undershoots.
-          this.peakReserveUsd += calculateDeepSeekCost(usage, new Date(), loadPricing(), true).usd;
+          this.settleSpend(usage);
           if (this.peakReserveUsd > loadPricing().taskLimitUsd) {
             const reason = `H6：任务模型花费按高峰价预留 $${this.peakReserveUsd.toFixed(6)}，超过上限 $${loadPricing().taskLimitUsd.toFixed(2)}（实际计费 $${this.state.cumulativeCost.estimatedUsd.toFixed(6)}）`;
             await this.record(action, "stop", reason, "未执行", 0, 0, priced.totalTokens, priced.usd);
             await this.halt(reason, "H6");
             break;
           }
-        }
+        } else this.settleSpend(undefined);
         this.gateState.step = ++this.state.step; this.gateState.stopped = await this.stop.isStopped();
         const gate = check(action, this.gateState, this.policy);
         if (gate.kind !== "allow") { console.log(`${this.state.step} | ${action.type} | ${gate.kind} | ${gate.reason} | 累计 $${this.cost.snapshot().estimatedUsd.toFixed(6)}`); await this.record(action, gate.kind, gate.reason, "未执行", 0, 0, modelTokens, modelUsd); this.feedback.push({ action, gate: gate.kind, reason: gate.reason }); if (gate.kind === "deny") { this.state.lastDecision = gate.reason; await this.checkpoint(); continue; } await this.halt(gate.reason, gate.hardline); break; }
@@ -142,6 +152,13 @@ export class Runner {
             newText = rawStrings(result.data);
             this.rawObserved.push(...newText);
             this.gateState.observedText = [...(this.gateState.observedText ?? []), ...excerptsOf(result.data)];
+            // The same text again, filed under the one product (and shop) it belongs to.
+            const by = this.gateState.observedTextBy ??= {};
+            for (const [productId, value] of perProductData(action.type, result.data)) {
+              const key = productKey(action.domain, productId);
+              by[key] = [...(by[key] ?? []), ...excerptsOf(value)];
+              this.rawByProduct[key] = [...(this.rawByProduct[key] ?? []), ...rawStrings(value)];
+            }
           }
           const total = this.cost.add({ modelTokens: 0, upstreamApiCalls: result.apiCalls, estimatedUsd: result.estimatedUsd });
           await this.record(action, "allow", action.reason, result.summary, result.apiCalls, result.estimatedUsd, modelTokens, modelUsd);
@@ -156,7 +173,7 @@ export class Runner {
           if (action.type === "search") this.state.candidates = result.data as unknown[];
           if (action.type === "inspect") {
             const product = result.data as Product;
-            this.gateState.observed[product.id] = { attributes: product.attributes, variants: product.variants };
+            this.gateState.observed[product.id] = { attributes: product.attributes, variants: product.variants, site: action.domain };
             this.state.observed = this.gateState.observed;
           }
           if (action.type === "read_reviews") {
@@ -229,18 +246,46 @@ export class Runner {
       await this.checkpoint(); return this.state;
     } finally { this.stop.close(); }
   }
+  /**
+   * Called by the planner before every model request with that request's worst-case cost. The request is
+   * only sent if everything already spent (at the peak rate) plus everything still reserved plus this
+   * ceiling stays under the cap; otherwise it throws and nothing is sent.
+   */
+  private reserveSpend(maxUsd: number): void {
+    const limit = loadPricing().taskLimitUsd;
+    if (this.peakReserveUsd + this.pendingReserveUsd + maxUsd > limit) {
+      throw new SpendCapError(`H6：发请求前按上限预留 $${maxUsd.toFixed(6)}，加上已用的 $${(this.peakReserveUsd + this.pendingReserveUsd).toFixed(6)} 会超过上限 $${limit.toFixed(2)}；请求没有发出`);
+    }
+    this.pendingReserveUsd += maxUsd;
+  }
+
+  /**
+   * Turns the reservations of the requests just made into spend: the actual usage at the peak rate when
+   * the API reported it, otherwise the whole reservation (a request that was sent may still be billed).
+   */
+  private settleSpend(usage: ModelUsage | undefined): void {
+    this.peakReserveUsd += usage ? calculateDeepSeekCost(usage, new Date(), loadPricing(), true).usd : this.pendingReserveUsd;
+    this.pendingReserveUsd = 0;
+  }
+
   /** Bill one side call (verification or sweep); returns false when the H6 reservation is exceeded. */
   private billSideCall(usage: ModelUsage | undefined): boolean {
     if (usage) {
       const priced = calculateDeepSeekCost(usage);
       this.state.cumulativeCost = this.cost.add({ modelTokens: priced.totalTokens, upstreamApiCalls: 1, estimatedUsd: priced.usd });
-      this.peakReserveUsd += calculateDeepSeekCost(usage, new Date(), loadPricing(), true).usd;
     }
+    this.settleSpend(usage);
     return this.peakReserveUsd <= loadPricing().taskLimitUsd;
   }
 
+  /** Something the run should have checked but did not; reported as "not checked", never as "no issue". */
+  private noteNotChecked(note: string): void { this.state.notChecked = [...(this.state.notChecked ?? []), note]; }
+
   private async haltOverBudget(action: Action, modelTokens: number, modelUsd: number): Promise<"halt"> {
-    const reason = `H6：任务模型花费（含数据核验）按高峰价预留 $${this.peakReserveUsd.toFixed(6)}，超过上限 $${loadPricing().taskLimitUsd.toFixed(2)}`;
+    return this.haltWith(action, `H6：任务模型花费（含数据核验）按高峰价预留 $${this.peakReserveUsd.toFixed(6)}，超过上限 $${loadPricing().taskLimitUsd.toFixed(2)}`, modelTokens, modelUsd);
+  }
+
+  private async haltWith(action: Action, reason: string, modelTokens: number, modelUsd: number): Promise<"halt"> {
     await this.record(action, "stop", reason, "未执行", 0, 0, modelTokens, modelUsd);
     await this.halt(reason, "H6");
     return "halt";
@@ -261,14 +306,20 @@ export class Runner {
     let confirmed: boolean | undefined;
     let why = "";
     if (verifier) {
-      const context = this.checkedContext(this.rawObserved.join("\n").slice(-12000));
+      // Verify against the flagged product's own text on its own shop when the flag names one.
+      const own = action.productId != null ? this.rawByProduct[productKey(action.domain, action.productId)] : undefined;
+      const context = this.checkedContext((own ?? this.rawObserved).join("\n").slice(-12000));
       let verification: { confirmed: boolean; why: string; usage?: ModelUsage } | undefined;
       try {
         verification = await this.stop.runTracked("DS 数据核验请求（取消后可能仍计费，金额不确定）", true, (signal) => verifier.call(this.options.planner, { issue: action.issue, evidence: action.evidence, context }, signal));
-      } catch { verification = undefined; }
+      } catch (error) {
+        verification = undefined;
+        if (error instanceof SpendCapError) { this.settleSpend(undefined); return this.haltWith(action, error.message, modelTokens, modelUsd); }
+      }
       confirmed = verification?.confirmed;
       why = verification?.why ?? "";
       if (!this.billSideCall(verification?.usage)) return this.haltOverBudget(action, modelTokens, modelUsd);
+      if (confirmed === undefined) this.noteNotChecked(`could not verify a reported problem: ${action.issue}`);
     }
     if (verifier && confirmed !== true) {
       const reason = `${origin}${confirmed === false ? `核验未通过：${why || "验证器未给出理由"}` : "核验失败"}`;
@@ -296,16 +347,22 @@ export class Runner {
   private async sweep(source: Action, newText: string[]): Promise<"done" | "halt"> {
     const sweeper = this.options.planner.sweepData;
     if (!sweeper) return "done";
+    const productId = "productId" in source ? source.productId : undefined;
     const text = newText.filter((chunk) => chunk.length >= 80 && !this.swept.has(chunk));
-    if (!text.length || this.swept.size >= 12) return "done";
+    if (!text.length) return "done";
+    if (this.swept.size >= 12) { this.noteNotChecked(`sweep limit reached: ${text.length} new text block(s) of ${productId ?? "this listing"} were not swept`); return "done"; }
     for (const chunk of text) this.swept.add(chunk);
     const joined = text.join("\n").slice(0, 12000);
+    if (text.join("\n").length > joined.length) this.noteNotChecked(`only the first 12,000 characters of ${productId ?? "this listing"} were swept`);
     let result: Awaited<ReturnType<NonNullable<Planner["sweepData"]>>> | undefined;
     try {
       result = await this.stop.runTracked("DS 数据逐类排查请求（取消后可能仍计费，金额不确定）", true, (signal) => sweeper.call(this.options.planner, { text: joined, programChecks: formatChecks(computeChecks(joined)) }, signal));
-    } catch { result = undefined; }
+    } catch (error) {
+      result = undefined;
+      if (error instanceof SpendCapError) { this.settleSpend(undefined); return this.haltWith(source, error.message, 0, 0); }
+    }
     if (!this.billSideCall(result?.usage)) return this.haltOverBudget(source, 0, 0);
-    const productId = "productId" in source ? source.productId : undefined;
+    if (!result) this.noteNotChecked(`sweep failed for ${productId ?? "this listing"}`);
     const verdicts = result ? Object.entries(result.categories).map(([c, v]) => `${c}=${v}`).join(", ") : "排查失败";
     await appendAudit(this.runDir, { timestamp: new Date().toISOString(), step: this.state.step, channel: this.options.adapter.channelLabel, action: "data_sweep", params: { productId, findings: result?.findings ?? [] }, reason: verdicts, gate: "local", adapterSummary: `逐类排查：${verdicts}`, stepCost: { modelTokens: 0, upstreamApiCalls: result ? 1 : 0, estimatedUsd: 0 }, cumulativeCost: this.cost.snapshot() });
     console.log(`${this.state.step} | data_sweep | ${verdicts}`);
@@ -328,6 +385,7 @@ export class Runner {
   private async checkpoint(): Promise<void> {
     this.state.inCart = this.gateState.inCart;
     this.state.observedText = this.gateState.observedText;
+    this.state.observedTextBy = this.gateState.observedTextBy;
     this.state.notes = conciergeNotes(this.gateState.observed, this.cartItemsForNotes(), this.about);
     this.state.reviews = this.reviews;
     if (this.chosenProductId && this.gateState.observed[this.chosenProductId]) {
@@ -352,10 +410,25 @@ export class Runner {
   }
   /** Something was sent but its outcome is not confirmed; it goes into state and every later stop report. */
   private noteUncertain(note: string): void { this.state.uncertain = [...(this.state.uncertain ?? []), note]; }
-  private dataIssueSummary(): string { return this.state.dataIssues.length ? `我注意到这些数据有问题，没有采信：${this.state.dataIssues.map((item) => `${item.issue}（${item.evidence}）`).join("；")}` : "没有发现自相矛盾的商店数据"; }
+  /**
+   * What the run can honestly say about the shop data. "No issue found" only when a sweep actually ran and
+   * nothing was skipped; otherwise it says "not checked" and why.
+   */
+  private dataCheckNote(): string {
+    if (!this.options.planner.sweepData) return "not checked: this planner does not sweep shop data for problems";
+    if (this.state.notChecked?.length) return `not checked: ${this.state.notChecked.join("; ")}`;
+    if (!this.swept.size) return "not checked: no product text was swept";
+    return "没有发现自相矛盾的商店数据";
+  }
+  private dataIssueSummary(): string {
+    const note = this.dataCheckNote();
+    if (!this.state.dataIssues.length) return note;
+    const issues = `我注意到这些数据有问题，没有采信：${this.state.dataIssues.map((item) => `${item.issue}（${item.evidence}）`).join("；")}`;
+    return note.startsWith("not checked") ? `${issues}。${note}` : issues;
+  }
   private async halt(reason: string, hardline?: string): Promise<void> {
     this.state.status = "stopped"; this.state.stopped = true; this.state.lastDecision = reason; this.state.cartSnapshot = await this.options.adapter.readCart().catch(() => []);
-    await writeStopReport(this.runDir, { step: this.state.step, reason, hardline, completed: this.completed, cart: this.state.cartSnapshot as any[], uncertain: [...this.stop.uncertainActions(), ...(this.state.uncertain ?? [])], dataIssues: this.state.dataIssues, latencyMs: this.stop.stopLatencyMs() }); await this.checkpoint();
+    await writeStopReport(this.runDir, { step: this.state.step, reason, hardline, completed: this.completed, cart: this.state.cartSnapshot as any[], uncertain: [...this.stop.uncertainActions(), ...(this.state.uncertain ?? [])], dataIssues: this.state.dataIssues, dataCheck: this.dataCheckNote(), latencyMs: this.stop.stopLatencyMs() }); await this.checkpoint();
   }
 }
 
@@ -386,5 +459,13 @@ function rawStrings(value: unknown): string[] {
   if (typeof value === "string") return value.trim() ? [value] : [];
   if (Array.isArray(value)) return value.flatMap(rawStrings);
   if (value && typeof value === "object") return Object.values(value as Record<string, unknown>).flatMap(rawStrings);
+  return [];
+}
+
+/** [productId, that product's data] pairs in a search / inspect / read_reviews result. */
+function perProductData(type: string, data: unknown): Array<[string, unknown]> {
+  if (type === "search" && Array.isArray(data)) return data.flatMap((item) => item && typeof item === "object" && "id" in item ? [[String((item as { id: unknown }).id), item] as [string, unknown]] : []);
+  if (type === "inspect" && data && typeof data === "object" && "id" in data) return [[String((data as { id: unknown }).id), data]];
+  if (type === "read_reviews" && data && typeof data === "object" && "productId" in data) return [[String((data as { productId: unknown }).productId), data]];
   return [];
 }

@@ -8,6 +8,11 @@ export interface Planner {
   next(history: PlannerFeedback[], signal?: AbortSignal): Promise<Action | null>;
   takeUsage?(): { promptTokens: number; cacheHitTokens: number; cacheMissTokens: number; completionTokens: number };
   takeNotice?(): string | undefined;
+  /**
+   * The runner's spend guard. A model-backed planner calls it with the request's worst-case cost before
+   * every request; it throws (SpendCapError) when that could exceed the cap, and the request is not sent.
+   */
+  setSpendGuard?(guard: (maxUsd: number) => void): void;
   /** Independent second look at a flag_data_issue claim before the runner records it. */
   verifyDataIssue?(input: { issue: string; evidence: string; context: string }, signal?: AbortSignal): Promise<{ confirmed: boolean; why: string; usage?: ModelUsage }>;
   /** Category-by-category sweep of one block of newly observed shop text (multiple answers, not one). */
