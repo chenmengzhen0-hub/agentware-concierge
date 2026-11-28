@@ -40,7 +40,8 @@ function syncModelInput() {
 function fillModels(models, selected) {
   const select = $("model"); select.replaceChildren();
   for (const m of models) select.append(option(m, m));
-  select.append(option("__other__", "Other…"));
+  select.append(option("__other__", "Other… (type any model name)"));
+  select.title = "These names are examples and may be out of date; choose Other… to type any model name.";
   if (selected && models.includes(selected)) select.value = selected;
   else select.value = "__other__";
   $("model-other").value = selected && !models.includes(selected) ? selected : "";
