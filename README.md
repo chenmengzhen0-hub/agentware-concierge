@@ -1,9 +1,80 @@
-# Agentware Shopping Concierge · Step 1
-要求 Node.js 22+；默认只访问 `mock.shop`。
-`npm install` 安装依赖。
-`npm run demo` 跑完整 mock.shop 主链。
-`npm test` 跑完全离线测试。
-`npm run test:live` 跑真实 mock.shop 整单。
-`npm run demo -- --slow 1500` 以慢速演示急停。
-另一个终端运行 `npm run stop`；仅人可运行 `npm run unlock`。
-`npm run status` 查看最近步骤、工具、决策和累计花费。
+# Agentware Shopping Concierge
+
+A preference-first shopping agent that does the boring part of online shopping (search, compare, read the evidence, fill the cart, check the cart) and then **stops and hands the checkout link to a person**. It never logs in, never fills in personal details and never pays.
+
+Every action the model proposes goes through a server-side Gate before it touches a shop. The Gate checks the allowlist, the hard lines, the budget and your preferences against what the shop actually returned, not what the model claims. A red emergency-stop button cancels in-flight requests within about 100 ms.
+
+## Run it in 15 minutes (no account, no API key)
+
+Requirements: Node.js 22 or newer, internet access to `mock.shop`.
+
+```bash
+git clone <this repo>
+cd agentware-concierge
+npm install
+npm test          # 42 offline tests, no network
+npm run demo      # one full order on mock.shop with the fixed planner
+```
+
+`npm run demo` prints one line per step (`step | action | gate result | reason | cumulative $`) and ends at `waiting_for_human` with a checkout link that is printed but never opened. The run log is in `runs/<timestamp>/`.
+
+### Web console
+
+```bash
+# macOS / Linux
+MODEL=scripted npm start
+# Windows PowerShell
+$env:MODEL="scripted"; npm start
+```
+
+Open http://127.0.0.1:3000 , click **导入示例用户 Alex** (import example user Alex), then **开始** (start). The emergency stop is **急停**, unlock is **解锁并核对购物车**. The page shows the current step, every tool call with its Gate result, the reason for each decision and the cumulative cost. You can close the page; the run keeps going on the server, and reopening the page shows the full timeline.
+
+### Try the emergency stop
+
+```bash
+npm run demo -- --slow 1500   # terminal 1: slow run
+npm run stop                  # terminal 2: press stop mid-run
+npm run status                # see where it stopped
+npm run unlock                # only a person unlocks
+npm run demo                  # resumes: the first action is always verify_cart
+```
+
+Or use the red button in the web console. The stop report (`runs/<id>/stop-report.md`) says where it stopped, why, the hard-line id, what was done, the current cart, the stop latency and which in-flight calls are **uncertain** (sent but not confirmed). It never claims everything was undone.
+
+## With a model (optional)
+
+The default model is DeepSeek through its official API. Put `DEEPSEEK_API_KEY` in your environment (see `.env.example`), then:
+
+```bash
+npm start                 # web console with DeepSeek
+npm run test:live:ds      # one DeepSeek + mock.shop order in the terminal
+```
+
+A typical mock.shop order takes about 9 model calls and costs well under one US cent. Each task has a spend cap of $0.20 (`policy/pricing.json`), reserved at DeepSeek's peak rate. If the model makes 2 invalid tool calls in a row, or the Gate denies it 3 times in a row, the run switches to the fixed flow and says so in the timeline.
+
+## Real stores (optional)
+
+`npm run demo:real` searches two real UK stores, TALA and AYBL, through Shopify's official agent channel (Shop MCP, anonymous), compares one product from each, adds one item to a cart at one store, reads the cart back and stops at the store's own checkout link. Prices are shown as **item prices**, because no address is ever given, so shipping is unknown. Each run creates a real, unpaid cart at the merchant, so run it sparingly.
+
+## Limits (honest list)
+
+- mock.shop is a sandbox. Its catalogue is small and in CAD, and it has no reviews, so reviews in mock mode are fixed demo data (`fixtures/mock-reviews.json`).
+- On real stores, reviews are only the rating summary from Shop MCP, labelled as a summary, not individual reviews.
+- The "uncertain in-flight call" path is covered by an offline test and by one real stop during a DeepSeek call (`traces/ds-midcall-emergency-stop`). A stop that lands mid cart-mutation on a real store has not been reproduced live.
+- DeepSeek prices in `policy/pricing.json` were read from the official page on 2026-11-28. Public holidays (off-peak in China) are not modelled; the cap always reserves at peak.
+- One run at a time per workspace.
+
+## Files
+
+| Path | What |
+|---|---|
+| `src/gate.ts` | The Gate: pure function, one unit test per rule |
+| `src/runner.ts` | Planner → Gate → adapter → audit loop, checkpoints, resume |
+| `src/stop.ts` | Emergency stop, in-flight cancellation, latency |
+| `src/deepseek.ts` | DeepSeek planner (OpenAI-format tool calls) |
+| `src/adapters/` | `mockshop.ts` (Storefront GraphQL), `shopmcp.ts` (TALA / AYBL via Shop MCP) |
+| `policy/` | Site allowlist, hard lines, model prices |
+| `traces/` | Real execution traces (redacted) |
+| `AGENT.md`, `SAFETY.md` | Architecture and safety rules |
+
+Licence: MIT.

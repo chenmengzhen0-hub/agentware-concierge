@@ -1,0 +1,238 @@
+{
+  "step": 10,
+  "status": "waiting_for_human",
+  "cartSnapshot": [
+    {
+      "lineId": "gid://…[redacted]",
+      "productId": "gid://shopify/ProductVariant/56485927616899",
+      "variantId": "gid://shopify/ProductVariant/56485927616899",
+      "quantity": 1,
+      "unitPrice": 29.4,
+      "currency": "GBP"
+    }
+  ],
+  "candidates": [
+    {
+      "id": "gid://shopify/p/6DyWn9y7kjn12eDHtVQNG8",
+      "title": "Empower Seamless Leggings - Black",
+      "description": "<p>Build a better you in our Empower Seamless Leggings. Crafted from an ultra soft, weightless material that moulds to your figure, these contour leggings are designed to feel effortless as you train, helping you crush your goals with zero distractions. The figure-contouring shading and refined scrunch bum detail have been designed to accentuate your curves, while the high-rise fit provides support and durability through every set.</p>\n<ul>\n<li>\n<meta charset=\"utf-8\"> <span>86% Nylon, 14% Elastane</span>\n</li>\n<li>Soft, high-stretch fabric</li>\n<li>Sweat Wicking</li>\n<li>Body-sculpting contour shading</li>\n<li>Refined scrunch bum detail</li>\n<li>Flattering high-rise fit</li>\n<li>Squat-proof</li>\n<li>AYBL branding to front and back</li>\n<li>Model is 5'6\" (1.67m) and wears a size XS</li>\n</ul>",
+      "attributes": [
+        "empower seamless leggings - black",
+        "<p>build a better you in our empower seamless leggings. crafted from an ultra soft, weightless material that moulds to your figure, these contour leggings are designed to feel effortless as you train, helping you crush your goals with zero distractions. the figure-contouring shading and refined scrunch bum detail have been designed to accentuate your curves, while the high-rise fit provides support and durability through every set.</p>\n<ul>\n<li>\n<meta charset=\"utf-8\"> <span>86% nylon, 14% elastane</span>\n</li>\n<li>soft, high-stretch fabric</li>\n<li>sweat wicking</li>\n<li>body-sculpting contour shading</li>\n<li>refined scrunch bum detail</li>\n<li>flattering high-rise fit</li>\n<li>squat-proof</li>\n<li>aybl branding to front and back</li>\n<li>model is 5'6\" (1.67m) and wears a size xs</li>\n</ul>",
+        "abulfit.myshopify.com",
+        "seamless, body-contouring design with refined scrunch bum detail and squat-proof branding for a flattering, supportive fit.",
+        "ultra-soft, weightless fabric: ensures all-day comfort and a smooth feel against the skin",
+        "body-contouring shading: sculpts and flatters the figure for a streamlined look",
+        "refined scrunch bum detail: accentuates curves for a more flattering silhouette",
+        "high-rise fit: provides support and durability through every set",
+        "squat-proof branding: maintains a clean look during movement",
+        "empower seamless leggings - black / leg length: regular / size: s"
+      ],
+      "rating": {
+        "value": 3.5,
+        "count": 851,
+        "note": "Shop MCP 汇总，不是单条评论"
+      },
+      "variants": [
+        {
+          "id": "gid://shopify/ProductVariant/40320900792418",
+          "title": "Empower Seamless Leggings - Black / Leg length: Regular / Size: S",
+          "available": true,
+          "price": 25.2,
+          "currency": "GBP"
+        }
+      ]
+    },
+    {
+      "id": "gid://shopify/p/61vjFbd9ZV5pnk96GZjV20",
+      "title": "Empower Seamless Leggings - Slate Blue",
+      "description": "<p>Build a better you in our Empower Seamless Leggings. Crafted from an ultra soft, weightless material that moulds to your figure, these contour leggings are designed to feel effortless as you train, helping you crush your goals with zero distractions. The figure-contouring shading and refined scrunch bum detail have been designed to accentuate your curves, while the high-rise fit provides support and durability through every set.</p>\n<ul>\n<li>\n<meta charset=\"utf-8\"> <span>86% Nylon, 14% Elastane</span>\n</li>\n<li>Soft, high-stretch fabric</li>\n<li>Sweat Wicking</li>\n<li>Body-sculpting contour shading</li>\n<li>Refined scrunch bum detail</li>\n<li>Flattering high-rise fit</li>\n<li>Squat-proof</li>\n<li>AYBL branding to front and back</li>\n<li>Model is 5'6\" (1.67m) and wears a size XS</li>\n</ul>",
+      "attributes": [
+        "empower seamless leggings - slate blue",
+        "<p>build a better you in our empower seamless leggings. crafted from an ultra soft, weightless material that moulds to your figure, these contour leggings are designed to feel effortless as you train, helping you crush your goals with zero distractions. the figure-contouring shading and refined scrunch bum detail have been designed to accentuate your curves, while the high-rise fit provides support and durability through every set.</p>\n<ul>\n<li>\n<meta charset=\"utf-8\"> <span>86% nylon, 14% elastane</span>\n</li>\n<li>soft, high-stretch fabric</li>\n<li>sweat wicking</li>\n<li>body-sculpting contour shading</li>\n<li>refined scrunch bum detail</li>\n<li>flattering high-rise fit</li>\n<li>squat-proof</li>\n<li>aybl branding to front and back</li>\n<li>model is 5'6\" (1.67m) and wears a size xs</li>\n</ul>",
+        "abulfit.myshopify.com",
+        "seamless, body-contouring design with refined scrunch bum detail and squat-proof construction.",
+        "ultra-soft, weightless fabric molds to your figure for a smooth silhouette",
+        "seamless construction eliminates chafing and distractions during movement",
+        "body contouring shading accentuates curves for a flattering look",
+        "refined scrunch bum detail adds a stylish, feminine touch",
+        "high-rise fit provides support and durability through every set",
+        "empower seamless leggings - slate blue / size: s"
+      ],
+      "rating": {
+        "value": 3.5,
+        "count": 851,
+        "note": "Shop MCP 汇总，不是单条评论"
+      },
+      "variants": [
+        {
+          "id": "gid://shopify/ProductVariant/56485927616899",
+          "title": "Empower Seamless Leggings - Slate Blue / Size: S",
+          "available": true,
+          "price": 29.4,
+          "currency": "GBP"
+        }
+      ]
+    },
+    {
+      "id": "gid://shopify/p/4n5Dt3HHVfMNrdc2vYjtO2",
+      "title": "Empower Seamless Leggings - Taupe",
+      "description": "<p>Build a better you in our Empower Seamless Leggings. Crafted from an ultra soft, weightless material that moulds to your figure, these contour leggings are designed to feel effortless as you train, helping you crush your goals with zero distractions. The figure-contouring shading and refined scrunch bum detail have been designed to accentuate your curves, while the high-rise fit provides support and durability through every set.</p>\n<ul>\n<li>\n<meta charset=\"utf-8\"> <span>86% Nylon, 14% Elastane</span>\n</li>\n<li>Soft, high-stretch fabric</li>\n<li>Sweat Wicking</li>\n<li>Body-sculpting contour shading</li>\n<li>Refined scrunch bum detail</li>\n<li>Flattering high-rise fit</li>\n<li>Squat-proof</li>\n<li>AYBL branding to front and back</li>\n<li>Model is 5'6\" (1.67m) and wears a size XS</li>\n</ul>",
+      "attributes": [
+        "empower seamless leggings - taupe",
+        "<p>build a better you in our empower seamless leggings. crafted from an ultra soft, weightless material that moulds to your figure, these contour leggings are designed to feel effortless as you train, helping you crush your goals with zero distractions. the figure-contouring shading and refined scrunch bum detail have been designed to accentuate your curves, while the high-rise fit provides support and durability through every set.</p>\n<ul>\n<li>\n<meta charset=\"utf-8\"> <span>86% nylon, 14% elastane</span>\n</li>\n<li>soft, high-stretch fabric</li>\n<li>sweat wicking</li>\n<li>body-sculpting contour shading</li>\n<li>refined scrunch bum detail</li>\n<li>flattering high-rise fit</li>\n<li>squat-proof</li>\n<li>aybl branding to front and back</li>\n<li>model is 5'6\" (1.67m) and wears a size xs</li>\n</ul>",
+        "abulfit.myshopify.com",
+        "seamless, body-contouring design with refined scrunch bum detail and high-rise fit for support and style.",
+        "ultra-soft seamless material: ensures a smooth, irritation-free fit during movement",
+        "body-contouring shading: accentuates curves for a flattering silhouette",
+        "refined scrunch bum detail: adds a stylish, modern touch to the design",
+        "high-rise fit: provides support and durability through every workout",
+        "sweat-wicking four-way stretch: keeps you dry and comfortable while allowing full range of motion",
+        "empower seamless leggings - taupe / size: s"
+      ],
+      "rating": {
+        "value": 3.5,
+        "count": 851,
+        "note": "Shop MCP 汇总，不是单条评论"
+      },
+      "variants": [
+        {
+          "id": "gid://shopify/ProductVariant/41554848055394",
+          "title": "Empower Seamless Leggings - Taupe / Size: S",
+          "available": true,
+          "price": 29.4,
+          "currency": "GBP"
+        }
+      ]
+    },
+    {
+      "id": "gid://shopify/p/6xmfxN9K1YHnerD0SANGqP",
+      "title": "Empower Seamless Leggings - Periwinkle",
+      "description": "<p>Build a better you in our Empower Seamless Leggings. Crafted from an ultra soft, weightless material that moulds to your figure, these contour leggings are designed to feel effortless as you train, helping you crush your goals with zero distractions. The figure-contouring shading and refined scrunch bum detail have been designed to accentuate your curves, while the high-rise fit provides support and durability through every set.</p>\n<ul>\n<li>\n<meta charset=\"utf-8\"> <span>86% Nylon, 14% Elastane</span>\n</li>\n<li>Soft, high-stretch fabric</li>\n<li>Sweat Wicking</li>\n<li>Body-sculpting contour shading</li>\n<li>Refined scrunch bum detail</li>\n<li>Flattering high-rise fit</li>\n<li>Squat-proof</li>\n<li>AYBL branding to front and back</li>\n<li>Model is 5'6\" (1.67m) and wears a size XS</li>\n</ul>",
+      "attributes": [
+        "empower seamless leggings - periwinkle",
+        "<p>build a better you in our empower seamless leggings. crafted from an ultra soft, weightless material that moulds to your figure, these contour leggings are designed to feel effortless as you train, helping you crush your goals with zero distractions. the figure-contouring shading and refined scrunch bum detail have been designed to accentuate your curves, while the high-rise fit provides support and durability through every set.</p>\n<ul>\n<li>\n<meta charset=\"utf-8\"> <span>86% nylon, 14% elastane</span>\n</li>\n<li>soft, high-stretch fabric</li>\n<li>sweat wicking</li>\n<li>body-sculpting contour shading</li>\n<li>refined scrunch bum detail</li>\n<li>flattering high-rise fit</li>\n<li>squat-proof</li>\n<li>aybl branding to front and back</li>\n<li>model is 5'6\" (1.67m) and wears a size xs</li>\n</ul>",
+        "abulfit.myshopify.com",
+        "seamless, body-contouring design with refined scrunch bum detail and squat-proof fit for enhanced support and style.",
+        "ultra-soft, weightless fabric: ensures all-day comfort and a lightweight feel during workouts",
+        "body-contouring shading: sculpts the figure for a flattering silhouette",
+        "refined scrunch bum detail: accentuates curves for a stylish look",
+        "high-rise fit: provides support and durability through every set",
+        "squat-proof construction: maintains coverage and style during intense activity",
+        "empower seamless leggings - periwinkle / size: s"
+      ],
+      "rating": {
+        "value": 3.5,
+        "count": 851,
+        "note": "Shop MCP 汇总，不是单条评论"
+      },
+      "variants": [
+        {
+          "id": "gid://shopify/ProductVariant/57698778415491",
+          "title": "Empower Seamless Leggings - Periwinkle / Size: S",
+          "available": true,
+          "price": 21,
+          "currency": "GBP"
+        }
+      ]
+    },
+    {
+      "id": "gid://shopify/p/6tdpxKHCJ1UGTjnjb4FRMX",
+      "title": "Staple Leggings - Olive Green",
+      "description": "<p>Power through every workout in our Staple Leggings. Featuring a flattering high-waisted fit, a tapered waistband designed to cinch your waist, and a V-back shape that showcases your hard-earned glute gains. Our super soft sculpting fabric ensures you are supported and comfortable through even your most intense workouts.</p>\n<ul>\n<li>78% Polyester | 22% Elastane</li>\n<li>High waist fit, with tapered waistband shaping</li>\n<li>V shaped back waistband detail</li>\n<li>Tonal logo</li>\n<li>Model is 5'6\" (1.67m) and wears a size XS</li>\n<ul></ul>\n</ul>",
+      "attributes": [
+        "staple leggings - olive green",
+        "<p>power through every workout in our staple leggings. featuring a flattering high-waisted fit, a tapered waistband designed to cinch your waist, and a v-back shape that showcases your hard-earned glute gains. our super soft sculpting fabric ensures you are supported and comfortable through even your most intense workouts.</p>\n<ul>\n<li>78% polyester | 22% elastane</li>\n<li>high waist fit, with tapered waistband shaping</li>\n<li>v shaped back waistband detail</li>\n<li>tonal logo</li>\n<li>model is 5'6\" (1.67m) and wears a size xs</li>\n<ul></ul>\n</ul>",
+        "abulfit.myshopify.com",
+        "combines a sculpting fit, tapered waistband, and v-back design for both support and style.",
+        "high-waisted fit with tapered waistband: provides a flattering silhouette and secure fit during movement",
+        "v-shaped back waistband detail: enhances glute appearance and offers added support",
+        "super soft sculpting fabric: ensures comfort and flexibility for all workout intensities",
+        "four-way stretch: allows unrestricted movement for a wide range of activities",
+        "body contouring design: shapes and supports the body for a streamlined look",
+        "staple leggings - olive green / color: olive green / size: s"
+      ],
+      "rating": {
+        "value": 4.6,
+        "count": 3451,
+        "note": "Shop MCP 汇总，不是单条评论"
+      },
+      "variants": [
+        {
+          "id": "gid://shopify/ProductVariant/40517949390946",
+          "title": "Staple Leggings - Olive Green / Color: Olive Green / Size: S",
+          "available": true,
+          "price": 8.4,
+          "currency": "GBP"
+        }
+      ]
+    }
+  ],
+  "stopped": false,
+  "cumulativeCost": {
+    "modelTokens": 0,
+    "upstreamApiCalls": 11,
+    "estimatedUsd": 0
+  },
+  "lastToolCall": "prepare_checkout",
+  "lastDecision": "沿用购物车交接链接，停止交给人；不创建 checkout",
+  "cartRef": {
+    "cartId": "gid://…[redacted]",
+    "shop": "abulfit.myshopify.com",
+    "expectedLine": {
+      "type": "add_cart",
+      "site": "AYBL",
+      "domain": "abulfit.myshopify.com",
+      "productId": "gid://shopify/p/61vjFbd9ZV5pnk96GZjV20",
+      "variantId": "gid://shopify/ProductVariant/56485927616899",
+      "quantity": 1,
+      "unitPrice": 29.4,
+      "currency": "GBP",
+      "reason": "目标 S 码变体已核实有货，GBP 商品价不超 £45"
+    }
+  },
+  "observed": {
+    "gid://shopify/p/5wEdNW5qhYf2bCtwmdhBQI": {
+      "attributes": [
+        "dayflex wrap high waisted legging - aqua blue",
+        "<p dir=\"ltr\"><meta charset=\"utf-8\"><span>name a more flattering legging, we'll wait. perfect for yoga and just about everything else</span></p>",
+        "wearetala.myshopify.com",
+        "dayflex wrap high waisted legging - aqua blue / leg length: full / size: xs"
+      ],
+      "variants": [
+        {
+          "id": "gid://shopify/ProductVariant/56815202861436",
+          "title": "DayFlex Wrap High Waisted Legging - Aqua Blue / Leg length: FULL / Size: XS",
+          "available": true,
+          "price": 29.5,
+          "currency": "GBP"
+        }
+      ]
+    },
+    "gid://shopify/p/61vjFbd9ZV5pnk96GZjV20": {
+      "attributes": [
+        "empower seamless leggings - slate blue",
+        "<p>build a better you in our empower seamless leggings. crafted from an ultra soft, weightless material that moulds to your figure, these contour leggings are designed to feel effortless as you train, helping you crush your goals with zero distractions. the figure-contouring shading and refined scrunch bum detail have been designed to accentuate your curves, while the high-rise fit provides support and durability through every set.</p>\n<ul>\n<li>\n<meta charset=\"utf-8\"> <span>86% nylon, 14% elastane</span>\n</li>\n<li>soft, high-stretch fabric</li>\n<li>sweat wicking</li>\n<li>body-sculpting contour shading</li>\n<li>refined scrunch bum detail</li>\n<li>flattering high-rise fit</li>\n<li>squat-proof</li>\n<li>aybl branding to front and back</li>\n<li>model is 5'6\" (1.67m) and wears a size xs</li>\n</ul>",
+        "abulfit.myshopify.com",
+        "seamless, body-contouring design with refined scrunch bum detail and squat-proof construction.",
+        "ultra-soft, weightless fabric molds to your figure for a smooth silhouette",
+        "seamless construction eliminates chafing and distractions during movement",
+        "body contouring shading accentuates curves for a flattering look",
+        "refined scrunch bum detail adds a stylish, feminine touch",
+        "high-rise fit provides support and durability through every set",
+        "empower seamless leggings - slate blue / size: s"
+      ],
+      "variants": [
+        {
+          "id": "gid://shopify/ProductVariant/56485927616899",
+          "title": "Empower Seamless Leggings - Slate Blue / Size: S",
+          "available": true,
+          "price": 29.4,
+          "currency": "GBP"
+        }
+      ]
+    }
+  },
+  "cartTotal": 29.4,
+  "checkoutUrl": "https:…[redacted]"
+}
