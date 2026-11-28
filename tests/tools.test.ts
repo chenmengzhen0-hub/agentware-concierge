@@ -9,11 +9,12 @@ import { join } from "node:path";
 test("OpenAI tools are generated from every action schema without runner-owned fields", () => {
   const tools = openAiTools();
   assert.deepEqual(tools.map((tool) => tool.function.name), Object.keys(actionSchemas));
+  assert.ok(tools.some((tool) => tool.function.name === "flag_data_issue"));
   for (const tool of tools) {
     const properties = tool.function.parameters.properties as Record<string, unknown>;
     assert.equal("domain" in properties, false);
     assert.equal("pageState" in properties, false);
-    assert.equal("reason" in properties, true);
+    assert.equal("reason" in properties, tool.function.name !== "flag_data_issue");
     assert.equal(properties.type, undefined);
   }
 });

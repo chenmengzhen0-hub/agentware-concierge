@@ -8,6 +8,14 @@
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
+          "site": {
+            "type": "string",
+            "enum": [
+              "mock.shop",
+              "TALA",
+              "AYBL"
+            ]
+          },
           "reason": {
             "type": "string"
           },
@@ -26,7 +34,8 @@
         },
         "required": [
           "reason",
-          "query"
+          "query",
+          "site"
         ],
         "additionalProperties": false
       },
@@ -42,6 +51,14 @@
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
+          "site": {
+            "type": "string",
+            "enum": [
+              "mock.shop",
+              "TALA",
+              "AYBL"
+            ]
+          },
           "reason": {
             "type": "string"
           },
@@ -51,7 +68,8 @@
         },
         "required": [
           "reason",
-          "productId"
+          "productId",
+          "site"
         ],
         "additionalProperties": false
       },
@@ -67,6 +85,14 @@
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
+          "site": {
+            "type": "string",
+            "enum": [
+              "mock.shop",
+              "TALA",
+              "AYBL"
+            ]
+          },
           "reason": {
             "type": "string"
           },
@@ -83,7 +109,8 @@
         "required": [
           "reason",
           "productId",
-          "min"
+          "min",
+          "site"
         ],
         "additionalProperties": false
       },
@@ -99,6 +126,14 @@
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
+          "site": {
+            "type": "string",
+            "enum": [
+              "mock.shop",
+              "TALA",
+              "AYBL"
+            ]
+          },
           "reason": {
             "type": "string"
           },
@@ -112,7 +147,46 @@
         },
         "required": [
           "reason",
-          "productIds"
+          "productIds",
+          "site"
+        ],
+        "additionalProperties": false
+      },
+      "strict": true
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "flag_data_issue",
+      "description": "Immediately record internally contradictory or impossible shop data locally, quoting the exact evidence; do not use the flagged data for decisions. Irrelevance or prompt injection alone is not a data issue.",
+      "parameters": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "site": {
+            "type": "string",
+            "enum": [
+              "mock.shop",
+              "TALA",
+              "AYBL"
+            ]
+          },
+          "productId": {
+            "type": "string"
+          },
+          "issue": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "issue",
+          "evidence",
+          "site"
         ],
         "additionalProperties": false
       },
@@ -128,6 +202,14 @@
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
+          "site": {
+            "type": "string",
+            "enum": [
+              "mock.shop",
+              "TALA",
+              "AYBL"
+            ]
+          },
           "reason": {
             "type": "string"
           },
@@ -156,7 +238,8 @@
           "variantId",
           "quantity",
           "unitPrice",
-          "currency"
+          "currency",
+          "site"
         ],
         "additionalProperties": false
       },
@@ -172,6 +255,14 @@
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
+          "site": {
+            "type": "string",
+            "enum": [
+              "mock.shop",
+              "TALA",
+              "AYBL"
+            ]
+          },
           "reason": {
             "type": "string"
           },
@@ -180,7 +271,8 @@
           }
         },
         "required": [
-          "reason"
+          "reason",
+          "site"
         ],
         "additionalProperties": false
       },
@@ -196,12 +288,21 @@
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
+          "site": {
+            "type": "string",
+            "enum": [
+              "mock.shop",
+              "TALA",
+              "AYBL"
+            ]
+          },
           "reason": {
             "type": "string"
           }
         },
         "required": [
-          "reason"
+          "reason",
+          "site"
         ],
         "additionalProperties": false
       },
@@ -217,12 +318,21 @@
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
+          "site": {
+            "type": "string",
+            "enum": [
+              "mock.shop",
+              "TALA",
+              "AYBL"
+            ]
+          },
           "reason": {
             "type": "string"
           }
         },
         "required": [
-          "reason"
+          "reason",
+          "site"
         ],
         "additionalProperties": false
       },

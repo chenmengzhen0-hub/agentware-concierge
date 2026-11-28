@@ -103,6 +103,7 @@ export class MockShopAdapter implements SiteAdapter {
       case "verify_cart": { if (!this.expectedLine) return { summary: "购物车为空，已核对", data: { matches: true, lines: [] }, apiCalls: this.test ? 0 : 1, estimatedUsd: 0 }; const verified = await this.verifyAndRepair(this.expectedLine, signal, markMutationSent); return { summary: verified.matches ? "购物车严格核对一致" : "两次核对仍不一致", data: verified, apiCalls: this.test ? 0 : verified.attempts + (verified.repaired ? 2 : 0), estimatedUsd: 0 }; }
       case "prepare_checkout": { const handoff = await this.prepareCheckout(signal); return { summary: "已取得交给人的结账链接（未打开）", data: handoff, apiCalls: this.test ? 0 : 1, estimatedUsd: 0 }; }
       case "stop": return { summary: action.reason, apiCalls: 0, estimatedUsd: 0 };
+      case "flag_data_issue": throw new Error("flag_data_issue 是本地记录，不应发送到商店适配器");
     }
   }
 }

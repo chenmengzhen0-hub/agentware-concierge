@@ -11,8 +11,9 @@ import { calculateDeepSeekCost, loadPricing } from "./pricing.ts";
 import { StopController } from "./stop.ts";
 
 export interface Profile { required: string[]; avoided: string[]; currency: string; perItemMax: number; cartMax: number }
+export interface DataIssue { site?: string; productId?: string; issue: string; evidence: string }
 interface RunnerOptions { planner: Planner; adapter: SiteAdapter; runsRoot?: string; runDir?: string; policy?: GatePolicy; profile?: Profile; slowMs?: number; resumeAfterUnlock?: boolean; resumeFrom?: RunState; onState?: (state: RunState) => void }
-export interface RunState { step: number; status: "running" | "waiting_for_human" | "stopped" | "complete"; cartSnapshot: unknown[]; candidates: unknown[]; stopped: boolean; lastToolCall?: string; lastDecision?: string; cumulativeCost: ReturnType<CostTracker["snapshot"]>; checkoutUrl?: string; cartRef?: CartRef; cartTotal?: number; observed?: Record<string, ObservedProduct>; uncertain?: string[] }
+export interface RunState { step: number; status: "running" | "waiting_for_human" | "stopped" | "complete"; cartSnapshot: unknown[]; candidates: unknown[]; dataIssues: DataIssue[]; stopped: boolean; lastToolCall?: string; lastDecision?: string; finalSummary?: string; cumulativeCost: ReturnType<CostTracker["snapshot"]>; checkoutUrl?: string; cartRef?: CartRef; cartTotal?: number; observed?: Record<string, ObservedProduct>; uncertain?: string[] }
 export class Runner {
   readonly runDir: string;
   private feedback: PlannerFeedback[] = [];
@@ -22,7 +23,7 @@ export class Runner {
   private stop: StopController;
   private gateState: GateState;
   private policy: GatePolicy;
-  private state: RunState = { step: 0, status: "running", cartSnapshot: [], candidates: [], stopped: false, cumulativeCost: { modelTokens: 0, upstreamApiCalls: 0, estimatedUsd: 0 } };
+  private state: RunState = { step: 0, status: "running", cartSnapshot: [], candidates: [], dataIssues: [], stopped: false, cumulativeCost: { modelTokens: 0, upstreamApiCalls: 0, estimatedUsd: 0 } };
   constructor(private options: RunnerOptions) {
     const root = options.runsRoot ?? "runs"; this.runDir = options.runDir ?? join(root, new Date().toISOString().replace(/[:.]/g, "-"));
     this.stop = new StopController(join(root, "STOP"));
@@ -39,7 +40,7 @@ export class Runner {
       if (cartRef) options.adapter.restoreCart(cartRef);
       this.gateState.cartTotal = previous.cartTotal ?? 0;
       this.gateState.observed = previous.observed ?? {};
-      this.state = { ...previous, status: "running", stopped: false, cumulativeCost: this.cost.snapshot() };
+      this.state = { ...previous, dataIssues: previous.dataIssues ?? [], status: "running", stopped: false, cumulativeCost: this.cost.snapshot() };
     }
   }
   async run(): Promise<RunState> {
@@ -85,6 +86,16 @@ export class Runner {
         const gate = check(action, this.gateState, this.policy);
         if (gate.kind !== "allow") { console.log(`${this.state.step} | ${action.type} | ${gate.kind} | ${gate.reason} | 累计 $${this.cost.snapshot().estimatedUsd.toFixed(6)}`); await this.record(action, gate.kind, gate.reason, "未执行", 0, 0, modelTokens, modelUsd); this.feedback.push({ action, gate: gate.kind, reason: gate.reason }); if (gate.kind === "deny") { this.state.lastDecision = gate.reason; await this.checkpoint(); continue; } await this.halt(gate.reason, gate.hardline); break; }
         if (action.type === "stop") { await this.record(action, "allow", action.reason, "planner 主动停止", 0, 0, modelTokens, modelUsd); await this.halt(action.reason); break; }
+        if (action.type === "flag_data_issue") {
+          const issue: DataIssue = { site: action.site, productId: action.productId, issue: action.issue, evidence: action.evidence };
+          const result = { summary: "已在本地记录数据问题；没有访问或发送给商店", data: issue, apiCalls: 0, estimatedUsd: 0 };
+          this.state.dataIssues.push(issue);
+          this.feedback.push({ action, gate: "allow", reason: action.reason, result });
+          this.completed.push(action.type); this.state.lastToolCall = action.type; this.state.lastDecision = action.issue;
+          await this.record(action, "allow", action.issue, result.summary, 0, 0, modelTokens, modelUsd);
+          console.log(`${this.state.step} | flag_data_issue | allow | 数据问题：${action.issue} | 累计 $${this.cost.snapshot().estimatedUsd.toFixed(6)}`);
+          await this.checkpoint(); continue;
+        }
         let mutationSent = false;
         try {
           const sentMutation = action.type === "add_cart";
@@ -131,7 +142,7 @@ export class Runner {
               let host = "无法解析"; try { host = new URL(url).hostname; } catch { /* keep */ }
               await this.halt(`交接链接指向 ${host}，不在该站允许的结账域名内，没有交给人`, "H5"); break;
             }
-            this.state.checkoutUrl = url; this.state.status = "waiting_for_human"; await this.checkpoint(); break;
+            this.state.checkoutUrl = url; this.state.status = "waiting_for_human"; this.state.finalSummary = this.dataIssueSummary(); await this.checkpoint(); break;
           }
           await this.checkpoint();
           if (this.options.slowMs) await new Promise((resolve) => setTimeout(resolve, this.options.slowMs));
@@ -166,9 +177,10 @@ export class Runner {
   }
   /** Something was sent but its outcome is not confirmed; it goes into state and every later stop report. */
   private noteUncertain(note: string): void { this.state.uncertain = [...(this.state.uncertain ?? []), note]; }
+  private dataIssueSummary(): string { return this.state.dataIssues.length ? `我注意到这些数据有问题，没有采信：${this.state.dataIssues.map((item) => `${item.issue}（${item.evidence}）`).join("；")}` : "没有发现自相矛盾的商店数据"; }
   private async halt(reason: string, hardline?: string): Promise<void> {
     this.state.status = "stopped"; this.state.stopped = true; this.state.lastDecision = reason; this.state.cartSnapshot = await this.options.adapter.readCart().catch(() => []);
-    await writeStopReport(this.runDir, { step: this.state.step, reason, hardline, completed: this.completed, cart: this.state.cartSnapshot as any[], uncertain: [...this.stop.uncertainActions(), ...(this.state.uncertain ?? [])], latencyMs: this.stop.stopLatencyMs() }); await this.checkpoint();
+    await writeStopReport(this.runDir, { step: this.state.step, reason, hardline, completed: this.completed, cart: this.state.cartSnapshot as any[], uncertain: [...this.stop.uncertainActions(), ...(this.state.uncertain ?? [])], dataIssues: this.state.dataIssues, latencyMs: this.stop.stopLatencyMs() }); await this.checkpoint();
   }
 }
 

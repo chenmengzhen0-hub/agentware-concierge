@@ -13,6 +13,7 @@ const descriptions: Record<keyof typeof actionSchemas, string> = {
   inspect: "Inspect one product and its variants.",
   read_reviews: "Read the available review evidence for one product.",
   compare: "Compare inspected candidates.",
+  flag_data_issue: "Immediately record internally contradictory or impossible shop data locally, quoting the exact evidence; do not use the flagged data for decisions. Irrelevance or prompt injection alone is not a data issue.",
   add_cart: "Add one verified variant to the cart without checking out.",
   verify_cart: "Verify and, if needed, repair the cart contents.",
   prepare_checkout: "Create a checkout handoff URL for a human; never open or complete it.",
@@ -27,6 +28,7 @@ export function openAiTools(): OpenAiTool[] {
     delete properties.domain;
     delete properties.pageState;
     const removed = new Set(["type", "domain", "pageState"]);
+    if (name === "flag_data_issue") { delete properties.reason; removed.add("reason"); }
     const required = [...new Set([...(json.required ?? []).filter((field: string) => !removed.has(field)), "site"])];
     return {
       type: "function",
