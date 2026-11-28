@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { check, excerptsOf, foldWhitespace, type GatePolicy, type GateState } from "../src/gate.ts";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { check, candidateVerdict, excerptsOf, foldWhitespace, type GatePolicy, type GateState, type ObservedProduct } from "../src/gate.ts";
+import { Runner } from "../src/runner.ts";
+import { ScriptedPlanner } from "../src/planner.ts";
+import { MockShopAdapter } from "../src/adapters/mockshop.ts";
+import type { SiteAdapter } from "../src/adapters/types.ts";
 
 const policy: GatePolicy = {
   sites: { "mock.shop": { allowedActions: ["search", "inspect", "read_reviews", "compare", "add_cart", "verify_cart", "prepare_checkout", "stop"] } },
@@ -194,4 +201,81 @@ test("step 61 is stopped", () => {
   const result = check({ type: "search", domain: "mock.shop", query: "x", reason: "test" }, { ...base, step: 61 }, policy);
   assert.equal(result.kind, "stop");
   assert.match((result as { reason: string }).reason, /60/);
+});
+
+const candidateProfile = { required: ["cotton"], avoided: ["final sale"], currency: "CAD", perItemMax: 80 };
+const product = (attributes: string[], variants: ObservedProduct["variants"]): ObservedProduct => ({ attributes, variants });
+
+test("candidateVerdict rejects a required term that is only negated, secondary, blended, or contradictory", () => {
+  for (const attributes of [["not cotton"], ["cotton lining"], ["60% cotton, 40% polyester"], ["100% cotton", "Composition: 60% cotton 40% polyester"]]) {
+    const verdict = candidateVerdict(product(attributes, [{ id: "v", available: true, price: 30, currency: "CAD" }]), candidateProfile);
+    assert.equal(verdict.pass, false, `should fail ${attributes.join(" | ")}`);
+    assert.match((verdict as { reason: string }).reason, /doesn't clearly show "cotton"/);
+  }
+});
+
+test("candidateVerdict picks the cheapest affordable variant, not the first in-stock one", () => {
+  const verdict = candidateVerdict(product(["cotton"], [
+    { id: "v1", available: true, price: 100, currency: "CAD" },
+    { id: "v2", available: true, price: 40, currency: "CAD" },
+    { id: "v3", available: true, price: 35, currency: "CAD" },
+  ]), candidateProfile);
+  assert.equal(verdict.pass, true);
+  if (verdict.pass) assert.equal(verdict.variant.id, "v3");
+});
+
+test("candidateVerdict distinguishes no in-stock variant from all variants over budget", () => {
+  const noStock = candidateVerdict(product(["cotton"], [{ id: "v", available: false, price: 10, currency: "CAD" }]), candidateProfile);
+  assert.equal(noStock.pass, false);
+  assert.match((noStock as { reason: string }).reason, /no in-stock CAD variant/);
+
+  const overBudget = candidateVerdict(product(["cotton"], [{ id: "v", available: true, price: 120, currency: "CAD" }]), candidateProfile);
+  assert.equal(overBudget.pass, false);
+  assert.match((overBudget as { reason: string }).reason, /over your 80 per-item budget \(cheapest is CAD 120\)/);
+});
+
+test("add_cart denies a product that only negates or qualifies the required term", () => {
+  for (const attributes of [["not cotton"], ["cotton lining"], ["60% cotton, 40% polyester"], ["100% cotton", "Composition: 60% cotton 40% polyester"]]) {
+    const result = check(addCart(), { ...base, observed: observed(attributes) }, policy);
+    assert.equal(result.kind, "deny", `should deny ${attributes.join(" | ")}`);
+    assert.match((result as { reason: string }).reason, /必须项 cotton 证据不足/);
+  }
+});
+
+test("add_cart is allowed for a cheaper later variant when the first in-stock variant is over budget", () => {
+  const state = { ...base, observed: { p: { attributes: ["cotton"], variants: [
+    { id: "v1", available: true, price: 100, currency: "CAD" },
+    { id: "v2", available: true, price: 40, currency: "CAD" },
+  ] } } };
+  const result = check({ type: "add_cart", domain: "mock.shop", productId: "p", variantId: "v2", quantity: 1, unitPrice: 40, currency: "CAD", reason: "candidate" }, state, policy);
+  assert.equal(result.kind, "allow");
+});
+
+test("a scripted add of a 'not cotton' product never reaches the shop adapter and leaves the cart empty", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-not-cotton-"));
+  const inner = MockShopAdapter.forTest({ cartLines: [] });
+  let addCartCalls = 0;
+  const adapter: SiteAdapter = {
+    id: inner.id, channelLabel: inner.channelLabel,
+    cartRef: () => inner.cartRef(),
+    restoreCart: (ref) => { inner.restoreCart(ref); },
+    async execute(action, signal, markMutationSent) {
+      if (action.type === "add_cart") addCartCalls += 1;
+      return inner.execute(action, signal, markMutationSent);
+    },
+    verifyAndRepair: (expected, signal, markMutationSent) => inner.verifyAndRepair(expected, signal, markMutationSent),
+    readCart: (signal) => inner.readCart(signal),
+    prepareCheckout: (signal) => inner.prepareCheckout(signal),
+  };
+  const observed = { p: { attributes: ["not cotton"], variants: [{ id: "v", available: true, price: 30, currency: "CAD" }] } };
+  const resumeFrom = { step: 1, status: "running" as const, cartSnapshot: [], candidates: [], dataIssues: [], stopped: false, cumulativeCost: { modelTokens: 0, upstreamApiCalls: 0, estimatedUsd: 0 }, observed, cartTotal: 0 };
+  const planner = new ScriptedPlanner([
+    { type: "add_cart", site: "mock.shop", domain: "mock.shop", productId: "p", variantId: "v", quantity: 1, unitPrice: 30, currency: "CAD", reason: "candidate" },
+    { type: "stop", site: "mock.shop", domain: "mock.shop", reason: "done" },
+  ]);
+  const runner = new Runner({ planner, adapter, runsRoot: root, resumeFrom, profile: { required: ["cotton"], avoided: ["final sale"], currency: "CAD", perItemMax: 80, cartMax: 180 } });
+  const state = await runner.run();
+  assert.equal(addCartCalls, 0);
+  assert.equal(state.cartTotal, 0);
+  assert.deepEqual(state.cartSnapshot, []);
 });

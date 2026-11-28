@@ -1,4 +1,5 @@
 import type { Action } from "./actions.ts";
+import { requiredTermVerdict } from "./terms.ts";
 
 /** handoffHosts: hosts (or parent domains) a checkout handoff link from this site may point to. */
 export interface GatePolicy { sites: Record<string, { allowedActions: string[]; handoffHosts?: string[] }>; maxSteps: number }
@@ -46,14 +47,23 @@ export type CandidateVerdict =
   | { pass: true; variant: { id: string; price: number; currency: string } }
   | { pass: false; reason: string };
 export function candidateVerdict(product: ObservedProduct, profile: { required: string[]; avoided: string[]; currency: string; perItemMax: number }): CandidateVerdict {
+  const requiredFail = profile.required.map((term) => ({ term, verdict: requiredTermVerdict(product.attributes, term) })).find(({ verdict }) => verdict.status !== "yes");
+  if (requiredFail) {
+    const { term, verdict } = requiredFail;
+    return { pass: false, reason: `its verified data doesn't clearly show "${term}": ${verdict.detail}` };
+  }
   const attrs = product.attributes.map((value) => value.toLowerCase());
-  const missing = profile.required.find((value) => !attrs.some((attr) => hasTerm(attr, value)));
-  if (missing) return { pass: false, reason: `its verified data never shows "${missing}"` };
   const avoided = profile.avoided.find((value) => attrs.some((attr) => hasTerm(attr, value)));
   if (avoided) return { pass: false, reason: `you avoid ${avoided}` };
-  const variant = product.variants.find((value) => value.available && value.currency === profile.currency);
-  if (!variant) return { pass: false, reason: `no in-stock ${profile.currency} variant` };
-  if (variant.price > profile.perItemMax) return { pass: false, reason: `priced ${variant.currency} ${variant.price} — over your ${profile.perItemMax} per-item budget` };
+  // Pick the cheapest of every in-stock, budget-currency variant at or under the per-item budget.
+  const inStock = product.variants.filter((value) => value.available && value.currency === profile.currency);
+  if (inStock.length === 0) return { pass: false, reason: `no in-stock ${profile.currency} variant` };
+  const affordable = inStock.filter((value) => value.price <= profile.perItemMax);
+  if (affordable.length === 0) {
+    const cheapest = inStock.reduce((a, b) => (a.price <= b.price ? a : b));
+    return { pass: false, reason: `all in-stock ${profile.currency} variants are over your ${profile.perItemMax} per-item budget (cheapest is ${cheapest.currency} ${cheapest.price})` };
+  }
+  const variant = affordable.reduce((a, b) => (a.price <= b.price ? a : b));
   return { pass: true, variant: { id: variant.id, price: variant.price, currency: variant.currency } };
 }
 /** One allowed flag_data_issue record, kept for duplicate detection and per-product / per-order caps. */
@@ -171,9 +181,12 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
       return { kind: "deny", reason: `价格与核实结果不符：核实为 ${variant.currency} ${variant.price}` };
     }
     if (variant.currency !== state.currency) return { kind: "deny", reason: `币种 ${variant.currency} 与预算币种 ${state.currency} 不同` };
+    const requiredFail = state.required.map((term) => ({ term, verdict: requiredTermVerdict(product.attributes, term) })).find(({ verdict }) => verdict.status !== "yes");
+    if (requiredFail) {
+      const { term, verdict } = requiredFail;
+      return { kind: "deny", reason: `必须项 ${term} 证据不足：${verdict.detail}${verdict.excerpt ? ` (${verdict.excerpt})` : ""}` };
+    }
     const attrs = product.attributes.map((v) => v.toLowerCase());
-    const missing = state.required.find((v) => !attrs.some((a) => hasTerm(a, v)));
-    if (missing) return { kind: "deny", reason: `核实信息里找不到必须项 ${missing}（拿不准的不加购）` };
     const avoided = state.avoided.find((v) => attrs.some((a) => hasTerm(a, v)));
     if (avoided) return { kind: "deny", reason: `包含避开项 ${avoided}` };
     if (variant.price > state.perItemMax) return { kind: "deny", reason: `单件价格 ${variant.price} 超过预算 ${state.perItemMax}` };
