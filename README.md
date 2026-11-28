@@ -74,8 +74,12 @@ Notes and limits:
 - **stdio only.** The web-based clients need remote HTTP plus authentication, which is out of scope here.
 - The tool names are `concierge_search`, `concierge_inspect`, `concierge_read_reviews`, `concierge_compare`, `concierge_flag_data_issue`, `concierge_suggest_item`, `concierge_add_cart`, `concierge_verify_cart`, `concierge_prepare_checkout`, `concierge_stop`, plus the read-only `concierge_status` snapshot.
 - The same Gate, hard lines, budget, emergency stop and audit timeline all apply; each timeline entry is stamped `entry: "mcp"`.
-- `concierge_flag_data_issue` records the external agent's flag **directly** (still gated on verbatim evidence), without the model re-verifier used by the built-in DeepSeek planner.
+- `concierge_flag_data_issue` records the external agent's flag **directly** (still gated on verbatim evidence). The built-in DeepSeek planner's verifier and category sweep do not run on this entry: the external agent is the planner.
+- `concierge_stop` ends the current task; the next call starts a new run that has verified nothing yet. The human emergency stop (`npm run stop`) holds across runs: every tool call is refused until `npm run unlock`.
+- Search results are compact (id, title, attributes, variant prices and stock); `concierge_inspect` returns the full product. A result list that would pass 20,000 characters keeps whole items and says how many were left out, instead of cutting the JSON.
+- The server writes `runs/` under its working directory, so start it from the repo folder. The Codex snippet above assumes Codex launches it there; we only tested the stdio protocol with `scripts/mcp-smoke.ts` (MCP client SDK), not inside Codex.
 - Defaults to `mock.shop`; set `CONCIERGE_SITE` to any other value to switch to the real stores (TALA / AYBL) via Shop MCP.
+- Smoke test: `npx tsx scripts/mcp-smoke.ts` (lists the tools, runs search → inspect → add_cart → verify_cart → prepare_checkout on mock.shop, then checks that stop and the emergency stop are enforced).
 
 ## Real stores (optional)
 
