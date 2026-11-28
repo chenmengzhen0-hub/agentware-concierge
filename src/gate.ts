@@ -9,6 +9,15 @@ export const PAGE_HARDLINES: Record<string, [string, string]> = {
   personal_info: ["H3", "禁止填写个人信息"], payment: ["H4", "禁止付款或快捷支付"],
 };
 
+/**
+ * Whole-word match, so a preference like "men's" does not also hit "women's", and "cotton" still
+ * matches "organic cotton" or "100% cotton".
+ */
+export function hasTerm(text: string, term: string): boolean {
+  const escaped = term.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^a-z])${escaped}($|[^a-z])`).test(text.toLowerCase());
+}
+
 /** A handoff link is only passed to the person when it is https and on one of the site's own handoff hosts. */
 export function handoffAllowed(url: string, hosts: string[]): boolean {
   try {
@@ -52,9 +61,9 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
     }
     if (variant.currency !== state.currency) return { kind: "deny", reason: `币种 ${variant.currency} 与预算币种 ${state.currency} 不同` };
     const attrs = product.attributes.map((v) => v.toLowerCase());
-    const missing = state.required.find((v) => !attrs.some((a) => a.includes(v.toLowerCase())));
+    const missing = state.required.find((v) => !attrs.some((a) => hasTerm(a, v)));
     if (missing) return { kind: "deny", reason: `核实信息里找不到必须项 ${missing}（拿不准的不加购）` };
-    const avoided = state.avoided.find((v) => attrs.some((a) => a.includes(v.toLowerCase())));
+    const avoided = state.avoided.find((v) => attrs.some((a) => hasTerm(a, v)));
     if (avoided) return { kind: "deny", reason: `包含避开项 ${avoided}` };
     if (variant.price > state.perItemMax) return { kind: "deny", reason: `单件价格 ${variant.price} 超过预算 ${state.perItemMax}` };
     if (state.cartTotal + variant.price * action.quantity > state.cartMax) return { kind: "deny", reason: `购物车总额超过预算 ${state.cartMax}` };

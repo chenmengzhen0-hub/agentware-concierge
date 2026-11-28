@@ -1,6 +1,6 @@
 import type { Action } from "../actions.ts";
 
-export interface Product { id: string; title: string; description: string; attributes: string[]; rating?: { value: number; count: number; note: string }; variants: Array<{ id: string; title: string; available: boolean; price: number; currency: string }> }
+export interface Product { id: string; title: string; description: string; attributes: string[]; imageUrl?: string; productUrl?: string; rating?: { value: number; count: number; note: string }; variants: Array<{ id: string; title: string; available: boolean; price: number; currency: string }> }
 export interface ExpectedCartLine { productId: string; variantId: string; quantity: number; unitPrice: number; currency: string }
 export interface CartLine extends ExpectedCartLine { lineId: string }
 export interface VerifyResult { matches: boolean; repaired?: boolean; attempts: number; differences: string[]; lines: CartLine[] }

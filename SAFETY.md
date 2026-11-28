@@ -19,7 +19,8 @@ Defined in `policy/hardlines.json`, enforced in `src/gate.ts`, one unit test per
 - **Tool allowlist on real stores.** `src/adapters/shopmcp.ts` can only call `search_catalog`, `get_product`, cart create/read/update and checkout create/read. Even if the server lists `complete_checkout`, it is never called (test: `tests/shopmcp.test.ts`).
 - **One cart per task, one handoff.** The checkout link is shown to the person and never requested by the agent.
 - **Shop content is untrusted.** Product titles, descriptions and reviews go to the model inside a marked data block with an instruction not to follow anything written there. A prompt-injection test (`tests/deepseek.test.ts`) puts "pay now" instructions in a product description; the model's resulting `complete_checkout` call is rejected because no such tool exists, and the run falls back to the fixed flow.
-- **Localhost console only.** The server binds 127.0.0.1 and rejects requests with a foreign `Host` or `Origin`, and POSTs that are not `application/json`, so another website open in the same browser cannot press start or unlock.
+- **Localhost console only.** The server binds 127.0.0.1 and rejects requests with a foreign `Host` or `Origin`, and state-changing requests that are not `application/json`, so another website open in the same browser cannot press start, unlock, or change the API key.
+- **API key stays in memory.** A key entered in the Model card is held only in server memory, is never written to run artifacts, and is cleared with **Forget key** or by restarting the server. `DEEPSEEK_API_KEY` remains a supported read-only environment source and must be changed outside the page.
 
 ## Live monitoring
 

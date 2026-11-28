@@ -1,5 +1,6 @@
 import { createServer, type ServerResponse } from "node:http";
 import { readFile, readdir, rm } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MockShopAdapter } from "./adapters/mockshop.ts";
@@ -12,18 +13,21 @@ import { humanUnlock, setStop } from "./stop.ts";
 import { ShopMcpRouter } from "./adapters/shopmcp.ts";
 import { RealDemoPlanner } from "./real-planner.ts";
 import { mockProfile, REAL_STORE_PROFILE } from "./profiles.ts";
+import { ApiKeyStore } from "./api-key.ts";
+import { rejectConsoleRequest } from "./local-console.ts";
 
 const root = process.cwd();
-const runsRoot = join(root, "runs");
+const runsRoot = process.env.RUNS_ROOT ? join(root, process.env.RUNS_ROOT) : join(root, "runs");
 const clients = new Set<ServerResponse>();
+const apiKeys = new ApiKeyStore(process.env.DEEPSEEK_API_KEY);
 
-function plannerFromEnvironment(task?: string, realMode = false): Planner {
-  const model = process.env.MODEL ?? "deepseek";
-  if (model === "scripted") return new ScriptedPlanner();
-  if (model !== "deepseek") throw new Error(`MODEL 只支持 deepseek 或 scripted，收到 ${model}`);
-  const apiKey = process.env.DEEPSEEK_API_KEY;
-  if (!apiKey) throw new Error("MODEL=deepseek 需要环境变量 DEEPSEEK_API_KEY");
-  return new DeepSeekPlanner({ apiKey, taskContext: task, realMode, profile: realMode ? REAL_STORE_PROFILE : mockProfile() });
+function plannerFor(task?: string, realMode = false): Planner {
+  const configured = process.env.MODEL;
+  if (configured && configured !== "deepseek" && configured !== "scripted") throw new Error(`MODEL 只支持 deepseek 或 scripted，收到 ${configured}`);
+  const apiKey = apiKeys.value();
+  const useDeepSeek = configured !== "scripted" && Boolean(apiKey);
+  if (!useDeepSeek) return realMode ? new RealDemoPlanner() : new ScriptedPlanner();
+  return new DeepSeekPlanner({ apiKey: apiKey!, taskContext: task, realMode, profile: realMode ? REAL_STORE_PROFILE : mockProfile() });
 }
 
 const service = new ConciergeService({
@@ -31,7 +35,7 @@ const service = new ConciergeService({
   runFactory: (request) => {
     const real = request?.mode === "real" || Boolean(request?.resume?.state?.cartRef?.shop);
     const runner: Runner = new Runner({
-      planner: real ? (process.env.MODEL === "deepseek" ? plannerFromEnvironment(request?.task, true) : new RealDemoPlanner()) : plannerFromEnvironment(request?.task), adapter: real ? new ShopMcpRouter() : new MockShopAdapter(), runsRoot, runDir: request?.resume?.runDir,
+      planner: plannerFor(request?.task, real), adapter: real ? new ShopMcpRouter() : new MockShopAdapter(), runsRoot, runDir: request?.resume?.runDir,
       profile: real ? REAL_STORE_PROFILE : undefined,
       resumeAfterUnlock: Boolean(request?.resume), resumeFrom: request?.resume?.state,
       slowMs: Number(process.env.SLOW_MS ?? 0),
@@ -46,6 +50,11 @@ const service = new ConciergeService({
  * only on the console page, which is served to 127.0.0.1 alone: the person it is meant for.
  */
 const handoffs = new Map<string, string>();
+const shopPresentation: Record<string, { name: string; homeUrl: string; currency: string; capability: string; productHosts: string[]; imageHosts: string[] }> = {
+  "mock.shop": { name: "mock.shop", homeUrl: "https://mock.shop", currency: "CAD", capability: "Browse, cart & hand off", productHosts: ["mock.shop"], imageHosts: ["mock.shop", "cdn.shopify.com"] },
+  "wearetala.myshopify.com": { name: "TALA", homeUrl: "https://wearetala.com", currency: "GBP", capability: "Browse, cart & hand off", productHosts: ["wearetala.com", "wearetala.myshopify.com"], imageHosts: ["wearetala.com", "cdn.shopify.com"] },
+  "abulfit.myshopify.com": { name: "AYBL", homeUrl: "https://aybl.com", currency: "GBP", capability: "Browse, cart & hand off", productHosts: ["aybl.com", "abulfit.myshopify.com"], imageHosts: ["aybl.com", "cdn.shopify.com"] },
+};
 
 interface StopReport { step?: number; reason?: string; hardline?: string; latencyMs?: number; uncertain: string[]; cart: unknown[] }
 
@@ -72,7 +81,7 @@ async function snapshot() {
     : undefined;
   const full = latest.runDir ? handoffs.get(latest.runDir) : undefined;
   const state = full && latest.state ? { ...latest.state, checkoutUrl: full } : latest.state;
-  return { running: service.isRunning(), recoverable: !service.isRunning() && latest.state?.status === "running", ...latest, state, stopReport };
+  return { running: service.isRunning(), recoverable: !service.isRunning() && latest.state?.status === "running", key: apiKeys.status(), ...latest, state, stopReport };
 }
 async function latestRun(): Promise<{ runDir?: string; state?: any; timeline: any[] }> {
   const names = (await readdir(runsRoot, { withFileTypes: true }).catch(() => []))
@@ -92,33 +101,45 @@ async function broadcast(): Promise<void> { if (!clients.size) return; const dat
 function json(response: ServerResponse, status: number, value: unknown): void { response.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); response.end(JSON.stringify(value)); }
 
 const port = Number(process.env.PORT ?? 3000);
-const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
-
 /**
  * Only the console page itself may change state. Without this, any website open in the same browser
  * could POST to 127.0.0.1 and press "unlock" or "start" (CSRF), bypassing the human-only unlock.
  * Requiring application/json forces a CORS preflight, which this server never answers.
  */
-function rejectForeign(request: import("node:http").IncomingMessage): string | undefined {
-  if (!allowedHosts.has(request.headers.host ?? "")) return "Host 不是本机控制台";
-  const origin = request.headers.origin;
-  if (origin && !allowedHosts.has(origin.replace(/^https?:\/\//, ""))) return "请求不是从控制台页面发出的";
-  if (request.method === "POST" && !(request.headers["content-type"] ?? "").startsWith("application/json")) return "只接受 application/json";
-  return undefined;
-}
-
 const server = createServer(async (request, response) => {
   try {
-    const foreign = rejectForeign(request);
+    const foreign = rejectConsoleRequest(request.method, { host: request.headers.host, origin: request.headers.origin, contentType: request.headers["content-type"] }, port);
     if (foreign) return json(response, 403, { error: foreign });
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     if (request.method === "GET" && url.pathname === "/") {
       const htmlPath = fileURLToPath(new URL("../public/index.html", import.meta.url));
       response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }); response.end(await readFile(htmlPath)); return;
     }
+    if (request.method === "GET" && url.pathname === "/concierge.js") {
+      const scriptPath = fileURLToPath(new URL("../public/concierge.js", import.meta.url));
+      response.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" }); response.end(await readFile(scriptPath)); return;
+    }
+    if (request.method === "GET" && url.pathname === "/api/shops") {
+      const sites = loadSites();
+      return json(response, 200, Object.keys(sites).map((domain) => ({ domain, ...shopPresentation[domain], hosts: sites[domain]?.handoffHosts ?? [] })).filter((shop) => shop.name));
+    }
     if (request.method === "GET" && url.pathname === "/api/status") return json(response, 200, await snapshot());
     if (request.method === "GET" && url.pathname === "/api/demo-user") return json(response, 200, JSON.parse(await readFile(join(root, "fixtures", "demo-user.json"), "utf8")));
     if (request.method === "GET" && url.pathname === "/api/events") { response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" }); clients.add(response); response.write(`data: ${JSON.stringify(await snapshot())}\n\n`); request.on("close", () => clients.delete(response)); return; }
+    if (request.method === "POST" && url.pathname === "/api/key") {
+      if (service.isRunning()) return json(response, 409, { error: "A task is running; the key cannot be changed." });
+      const body = await readJsonBody(request);
+      try { apiKeys.set(body.key); } catch { return json(response, 400, { error: "API key must be 20–200 visible ASCII characters." }); }
+      await broadcast(); return json(response, 200, { key: apiKeys.status() });
+    }
+    if (request.method === "POST" && url.pathname === "/api/key/test") {
+      return json(response, 200, await apiKeys.test());
+    }
+    if (request.method === "DELETE" && url.pathname === "/api/key") {
+      if (service.isRunning()) return json(response, 409, { error: "A task is running; the key cannot be changed." });
+      if (apiKeys.status().source === "environment") return json(response, 409, { error: "The environment key cannot be cleared here; change DEEPSEEK_API_KEY and restart." });
+      apiKeys.forget(); await broadcast(); return json(response, 200, { key: apiKeys.status() });
+    }
     if (request.method === "POST" && url.pathname === "/api/start") { const body = await readJsonBody(request); const result = await service.startRun({ task: typeof body.task === "string" ? body.task : undefined, mode: body.mode === "real" ? "real" : "mock" }); await broadcast(); return json(response, result.accepted ? 202 : 409, result); }
     if (request.method === "POST" && url.pathname === "/api/stop") { if (!service.isRunning()) return json(response, 409, { stopped: false, reason: "当前没有运行中的任务" }); await setStop(runsRoot); await broadcast(); return json(response, 202, { stopped: true }); }
     if (request.method === "POST" && url.pathname === "/api/unlock") {
@@ -135,9 +156,13 @@ const server = createServer(async (request, response) => {
   } catch (error) { json(response, 500, { error: error instanceof Error ? error.message : String(error) }); }
 });
 
-server.listen(port, "127.0.0.1", () => console.log(`购物管家控制台：http://127.0.0.1:${port}（MODEL=${process.env.MODEL ?? "deepseek"}）`));
+server.listen(port, "127.0.0.1", () => console.log(`购物管家控制台：http://127.0.0.1:${port}（MODEL=${apiKeys.status().model}）`));
 
 async function readJsonBody(request: import("node:http").IncomingMessage): Promise<any> {
   let text = ""; for await (const chunk of request) text += chunk;
   return text ? JSON.parse(text) : {};
+}
+
+function loadSites(): Record<string, { handoffHosts?: string[] }> {
+  return JSON.parse(readFileSync(join(root, "policy", "sites.json"), "utf8"));
 }

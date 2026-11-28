@@ -33,12 +33,13 @@ export class MockShopAdapter implements SiteAdapter {
   }
 
   async search(query: string, signal?: AbortSignal): Promise<Product[]> {
-    const data = await this.graphql(`query Search($query:String!){products(first:5,query:$query){nodes{id title description productType variants(first:20){nodes{id title availableForSale price{amount currencyCode}}}}}}`, { query }, signal);
-    return data.products.nodes.map(normalizeProduct);
+    const data = await this.graphql(`query Search($query:String!){products(first:20,query:$query){nodes{id title description productType handle onlineStoreUrl featuredImage{url} variants(first:20){nodes{id title availableForSale price{amount currencyCode}}}}}}`, { query }, signal);
+    const rating = await demoRating();
+    return data.products.nodes.map((product: any) => ({ ...normalizeProduct(product), rating }));
   }
   async inspect(id: string, signal?: AbortSignal): Promise<Product> {
-    const data = await this.graphql(`query Product($id:ID!){product(id:$id){id title description productType variants(first:20){nodes{id title availableForSale price{amount currencyCode}}}}}`, { id }, signal);
-    return normalizeProduct(data.product);
+    const data = await this.graphql(`query Product($id:ID!){product(id:$id){id title description productType handle onlineStoreUrl featuredImage{url} variants(first:20){nodes{id title availableForSale price{amount currencyCode}}}}}`, { id }, signal);
+    return { ...normalizeProduct(data.product), rating: await demoRating() };
   }
   async readReviews(productId: string): Promise<unknown> {
     const path = fileURLToPath(new URL("../../fixtures/mock-reviews.json", import.meta.url));
@@ -109,5 +110,12 @@ export class MockShopAdapter implements SiteAdapter {
 }
 
 function normalizeProduct(p: any): Product {
-  return { id: p.id, title: p.title, description: p.description ?? "", attributes: [p.title, p.productType, p.description].filter(Boolean).map((v: string) => v.toLowerCase()), variants: p.variants.nodes.map((v: any) => ({ id: v.id, title: v.title, available: v.availableForSale, price: Number(v.price.amount), currency: v.price.currencyCode })) };
+  return { id: p.id, title: p.title, description: p.description ?? "", attributes: [p.title, p.productType, p.description].filter(Boolean).map((v: string) => v.toLowerCase()), imageUrl: p.featuredImage?.url, productUrl: p.onlineStoreUrl || undefined, variants: p.variants.nodes.map((v: any) => ({ id: v.id, title: v.title, available: v.availableForSale, price: Number(v.price.amount), currency: v.price.currencyCode })) };
+}
+
+async function demoRating(): Promise<NonNullable<Product["rating"]>> {
+  const path = fileURLToPath(new URL("../../fixtures/mock-reviews.json", import.meta.url));
+  const fixture = JSON.parse(await readFile(path, "utf8")) as { reviews: Array<{ rating: number }> };
+  const value = fixture.reviews.reduce((sum, review) => sum + review.rating, 0) / fixture.reviews.length;
+  return { value: Number(value.toFixed(1)), count: fixture.reviews.length, note: "demo reviews" };
 }
