@@ -19,3 +19,19 @@ What round 1c shows:
 - In one broken case it stopped instead of handing off, because it would not rely on the only listing it had.
 
 Model behaviour varies run to run; one run each.
+
+## Verify before recording (sets 2–4)
+
+After set 1, two changes went in: a prompt rule (work a calculation, date or conversion out yourself and flag it only if the result differs) and an independent verification call before a flag is recorded. A rejected or failed check is not recorded. Sets 2–4 are fresh cases from the same author prompt (`cases-set2.json`, `cases-set3.json`, `cases-set4.json`).
+
+| Set / round | Planted found | Broken cases with ≥1 find | False positives on tricky snippets | Controls with any flag | Note |
+|---|---|---|---|---|---|
+| `set2-round1b-harness-fixed` | 10/15 | 9/11 | 2 | 3/4 | Prompt rule only, no verifier |
+| `set3-round1-with-verifier` | 11/17 | 8/11 | 0 | 0/4 | Verifier also rejected real encoding and currency problems |
+| `set3-round1b-verifier-broadened` | 11/17 | 10/11 | 0 | 0/4 | **Debugging only**: the verifier prompt was tuned on set 3 |
+| `set4-round1-blind-final` | **11/21 (52%)** | **10/11** | **0** | **0/4** | **The blind result**: written in an empty folder without the code, run once, prompts unchanged |
+
+Limits of the set 4 result:
+- **When a case has two or three problems, the agent usually finds only one.** Overall it found 11 of 21 planted problems, a lower share than set 1 (16/22): the verifier trades missed problems for zero false flags.
+- One broken case (BD4-08) had no problem found.
+- One run per set; model behaviour varies run to run.
