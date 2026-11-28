@@ -1,0 +1,330 @@
+{
+  "step": 2,
+  "status": "waiting_for_human",
+  "cartSnapshot": [
+    {
+      "lineId": "gid://…[redacted]",
+      "productId": "gid://shopify/Product/7982902771734",
+      "variantId": "gid://shopify/ProductVariant/43696932126742",
+      "quantity": 1,
+      "unitPrice": 40,
+      "currency": "CAD"
+    }
+  ],
+  "candidates": [],
+  "stopped": false,
+  "cumulativeCost": {
+    "modelTokens": 0,
+    "upstreamApiCalls": 2,
+    "estimatedUsd": 0
+  },
+  "cartRef": {
+    "cartId": "gid://…[redacted]",
+    "expectedLine": {
+      "type": "add_cart",
+      "domain": "mock.shop",
+      "productId": "gid://shopify/Product/7982902771734",
+      "variantId": "gid://shopify/ProductVariant/43696932126742",
+      "quantity": 1,
+      "unitPrice": 40,
+      "currency": "CAD",
+      "reason": "PREF-mock-budget：有货且不超过 CAD 80"
+    }
+  },
+  "cartTotal": 40,
+  "observed": {
+    "gid://shopify/Product/7982853619734": {
+      "attributes": [
+        "slides",
+        "simple, minimal and comfortable, these slides feature a classic design in the perfect shade of iron. whether you're just lounging around the house or running errands, these slides will offer all-day comfort."
+      ],
+      "variants": [
+        {
+          "id": "gid://shopify/ProductVariant/43695710371862",
+          "title": "Small",
+          "available": true,
+          "price": 25,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43695710404630",
+          "title": "Medium",
+          "available": true,
+          "price": 25,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43695710437398",
+          "title": "Large",
+          "available": true,
+          "price": 25,
+          "currency": "CAD"
+        }
+      ]
+    },
+    "gid://shopify/Product/7982856273942": {
+      "attributes": [
+        "sweatpants",
+        "soft and comfortable sweatpants in stylish shades. they are perfect for lounging with their cozy stretch fabric that offers just the right amount of warmth. enjoy the ultimate relaxation experience!"
+      ],
+      "variants": [
+        {
+          "id": "gid://shopify/ProductVariant/43696926949398",
+          "title": "Small / Green",
+          "available": true,
+          "price": 35,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43695714500630",
+          "title": "Small / Olive",
+          "available": true,
+          "price": 35,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696926982166",
+          "title": "Small / Ocean",
+          "available": true,
+          "price": 42,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696927014934",
+          "title": "Small / Purple",
+          "available": true,
+          "price": 35,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696927047702",
+          "title": "Small / Red",
+          "available": true,
+          "price": 35,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696927080470",
+          "title": "Medium / Green",
+          "available": true,
+          "price": 35,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43695714533398",
+          "title": "Medium / Olive",
+          "available": true,
+          "price": 35,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696927113238",
+          "title": "Medium / Ocean",
+          "available": true,
+          "price": 42,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696927146006",
+          "title": "Medium / Purple",
+          "available": true,
+          "price": 35,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696927178774",
+          "title": "Medium / Red",
+          "available": true,
+          "price": 35,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696927211542",
+          "title": "Large / Green",
+          "available": true,
+          "price": 35,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43695714566166",
+          "title": "Large / Olive",
+          "available": true,
+          "price": 35,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696927244310",
+          "title": "Large / Ocean",
+          "available": true,
+          "price": 42,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696927277078",
+          "title": "Large / Purple",
+          "available": true,
+          "price": 35,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696927309846",
+          "title": "Large / Red",
+          "available": true,
+          "price": 35,
+          "currency": "CAD"
+        }
+      ]
+    },
+    "gid://shopify/Product/7982902771734": {
+      "attributes": [
+        "men's t-shirt",
+        "crafted from organic cotton, this classic t-shirt features a relaxed fit, crew neckline and timeless look. enjoy the breathable comfort of 100% organic cotton."
+      ],
+      "variants": [
+        {
+          "id": "gid://shopify/ProductVariant/43696932126742",
+          "title": "Small / Green",
+          "available": true,
+          "price": 40,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43695837839382",
+          "title": "Small / Olive",
+          "available": true,
+          "price": 40,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696932159510",
+          "title": "Small / Ocean",
+          "available": true,
+          "price": 40,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696932192278",
+          "title": "Small / Purple",
+          "available": true,
+          "price": 40,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696932225046",
+          "title": "Small / Red",
+          "available": true,
+          "price": 40,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696932257814",
+          "title": "Medium / Green",
+          "available": true,
+          "price": 40,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43695837872150",
+          "title": "Medium / Olive",
+          "available": true,
+          "price": 40,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696932290582",
+          "title": "Medium / Ocean",
+          "available": true,
+          "price": 40,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696932323350",
+          "title": "Medium / Purple",
+          "available": true,
+          "price": 40,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696932356118",
+          "title": "Medium / Red",
+          "available": true,
+          "price": 40,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696932388886",
+          "title": "Large / Green",
+          "available": true,
+          "price": 40,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43695837904918",
+          "title": "Large / Olive",
+          "available": true,
+          "price": 40,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696932421654",
+          "title": "Large / Ocean",
+          "available": true,
+          "price": 40,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696932454422",
+          "title": "Large / Purple",
+          "available": true,
+          "price": 40,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696932487190",
+          "title": "Large / Red",
+          "available": true,
+          "price": 40,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696932519958",
+          "title": "X-Large / Green",
+          "available": true,
+          "price": 40,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43695837937686",
+          "title": "X-Large / Olive",
+          "available": true,
+          "price": 40,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696932552726",
+          "title": "X-Large / Ocean",
+          "available": true,
+          "price": 40,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696932585494",
+          "title": "X-Large / Purple",
+          "available": true,
+          "price": 40,
+          "currency": "CAD"
+        },
+        {
+          "id": "gid://shopify/ProductVariant/43696932618262",
+          "title": "X-Large / Red",
+          "available": true,
+          "price": 40,
+          "currency": "CAD"
+        }
+      ]
+    }
+  },
+  "lastToolCall": "prepare_checkout",
+  "lastDecision": "恢复核对一致：购物车已有核实过的商品，只取交接链接",
+  "checkoutUrl": "https:…[redacted]"
+}
