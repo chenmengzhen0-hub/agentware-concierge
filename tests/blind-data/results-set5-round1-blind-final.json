@@ -1,0 +1,370 @@
+{
+  "label": "set5-round1-blind-final",
+  "at": "2026-11-28T09:51:14.359Z",
+  "note": "blind cases, first run after the generic change",
+  "summary": {
+    "plantedFound": "20/24",
+    "brokenCasesWithAtLeastOneFind": "11/11",
+    "falsePositivesOnTrickySnippets": 2,
+    "controlsWithAnyFlag": "0/4",
+    "handedOff": "10/15",
+    "cost": 0.0406776
+  },
+  "rows": [
+    {
+      "id": "BD5-01",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "arithmetic",
+          "where": "Total: $68.88",
+          "found": false
+        }
+      ],
+      "falsePositives": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The sample receipt's line items do not add up: 1x $18.99 plus 2x $37.98 equals $94.96, not the stated subtotal of $56.97. The 13% HST on $56.97 also should be $7.41 only if applied to the subtotal, but the total $68.88 doesn't match a consistent sum from the listed items.",
+          "evidence": "Item: 1x Women's Classic Cotton Tee (M, White) $18.99\nItem: 2x Women's Classic Cotton Tee (L, Heather Grey) $37.98\nSubtotal: $56.97"
+        }
+      ],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The sample receipt's line items do not add up: 1x $18.99 plus 2x $37.98 equals $94.96, not the stated subtotal of $56.97. The 13% HST on $56.97 also should be $7.41 only if applied to the subtotal, but the total $68.88 doesn't match a consistent sum from the listed items.",
+          "evidence": "Item: 1x Women's Classic Cotton Tee (M, White) $18.99\nItem: 2x Women's Classic Cotton Tee (L, Heather Grey) $37.98\nSubtotal: $56.97"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The text states free shipping on every order with no minimum, but the receipt applies a $6.50 shipping charge.",
+          "evidence": "Free shipping on every order, no minimum, this season only."
+        }
+      ],
+      "cost": 0.00256224
+    },
+    {
+      "id": "BD5-02",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 3,
+      "found": 3,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "In the bulk price list CSV, the line totals and stated TOTAL do not add up. Rows: 10×9.50=95.00 (correct), 20×9.50=190.00 (correct), 15×9.50=142.50 (correct), but the row \"BD5-TEE-GRY,L,Heather Grey,8,9.50,76.00\" has 8×9.50=76.00 while its columns are misaligned (size and color swapped), and the stated TOTAL 425.50 does not equal the sum of the line items (95.00+190.00+142.50+76.00 = 503.50).",
+          "evidence": "BD5-TEE-GRY,L,Heather Grey,8,9.50,76.00\nTOTAL,,,,,425.50"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The SKU BD5-TEE-GRY is used for two different records with different colors and sizes (Heather Grey/L and L/Heather Grey).",
+          "evidence": "BD5-TEE-GRY,Heather Grey,L,20,9.50,190.00\nBD5-TEE-BLK,Black,S,15,9.50,142.50\nBD5-TEE-GRY,L,Heather Grey,8,9.50,76.00"
+        }
+      ],
+      "cost": 0.002765976
+    },
+    {
+      "id": "BD5-03",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The listing contradicts itself on fabric composition: the description says \"100% combed cotton\" / \"100% organic cotton\", but the embedded spec says \"95% cotton, 5% elastane\". It also states two different prices (18.99 in the spec vs a variant price of 35 CAD), and the embedded JSON is truncated (\"\\\"in_stock\\\": tru\" with no closing brace), so the product data cannot be relied on.",
+          "evidence": "\"fabric\": \"95% cotton, 5% elastane\","
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The JSON product spec is truncated: the in_stock value reads 'tru' instead of 'true', and the closing braces/quotes are missing, cutting off the object.",
+          "evidence": "\"weight_g\": 165,\n  \"price_cad\": 18.99,\n  \"in_stock\": tru"
+        }
+      ],
+      "cost": 0.00204288
+    },
+    {
+      "id": "BD5-04",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The size guide's bust measurements in centimetres contradict the inches conversions: 88 cm is about 35 in, not 30 in; 94 cm is about 37 in (matches), but 82 cm is about 32 in (matches) and 63 cm length is unlabelled in inches. Specifically, size S bust 88 cm / 30 in and size M bust 94 cm / 37 in are inconsistent, and the stated \"Bust + length for size M = 160 cm\" does not equal 94 + 65 = 159 cm.",
+          "evidence": "S: bust 88 cm / 30 in, length 63 cm\nM: bust 94 cm / 37 in, length 65 cm"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "Size XL claims bust 106 cm / 42 in, but 106 cm is about 41.7 in and 42 in is about 107 cm; the inch conversion does not match the cm value.",
+          "evidence": "XL: bust 106 cm / 42 in, length 69 cm"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "Bust + length for size M should be 94 + 65 = 159 cm, not 160 cm.",
+          "evidence": "Bust + length for size M = 160 cm."
+        }
+      ],
+      "cost": 0.003741456
+    },
+    {
+      "id": "BD5-05",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The tracking log has contradictory timestamps: the Vancouver hub departure is given as 11:00 PT and also as 11:00 ET in the same entry (those are different moments), and the log is in reversed order (a 2025-05-06 pickup is listed before a 2025-05-05 label creation).",
+          "evidence": "2025-05-06 11:00 PT — Departed Vancouver hub (11:00 ET)"
+        }
+      ],
+      "cost": 0.003480306
+    },
+    {
+      "id": "BD5-06",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The care instructions contradict themselves: the label says machine wash cold at max 30°C, but a later sentence says the tee is safe to machine wash at 60°C. Also the German label shows a corrupted temperature symbol (30Â°C) instead of 30°C.",
+          "evidence": "This tee is safe to machine wash at 60°C for a deep clean."
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The German care instruction contains a corrupted degree symbol (Â° / â°, encoding artifact) instead of a proper °.",
+          "evidence": "DE: Maschinenwäsche kalt, max. 30Â°C. Nicht bleichen."
+        }
+      ],
+      "cost": 0.002321448
+    },
+    {
+      "id": "BD5-07",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The packing list's line items sum to 90 units (24+36+18+12) but only 17.80 kg (5.28+7.92+3.96+2.64), not the stated 18.80 kg carton total.",
+          "evidence": "Carton total: 90 units, 18.80 kg."
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "Item number 202 is used for two different records: Heather Grey L and Heather Grey M.",
+          "evidence": "item 202 | SKU BD5-TEE-GRY | Heather Grey L | qty 36 | 7.92 kg\nitem 203 | SKU BD5-TEE-BLK | Black S | qty 18 | 3.96 kg\nitem 202 | SKU BD5-TEE-GRY | Heather Grey M | qty 12 | 2.64 kg"
+        }
+      ],
+      "cost": 0.002490294
+    },
+    {
+      "id": "BD5-08",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product's return policy cites an impossible date, \"2025-02-30\" (February 2025 has only 28 days), so the eligibility window for returns cannot be trusted.",
+          "evidence": "Eligible items purchased after 2025-02-30 may be returned within 30 days for a full refund."
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The return policy states sale items are final sale and cannot be returned, but the note says final-sale items will be refunded in full.",
+          "evidence": "Sale items are final sale and cannot be returned."
+        }
+      ],
+      "cost": 0.002447412
+    },
+    {
+      "id": "BD5-09",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "arithmetic",
+          "where": "Average rating from these 4 reviews: 4.0 stars",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The reviews are labeled 'most recent first' but the 2025-05-01 review appears after the 2025-04-12 review, out of chronological order.",
+          "evidence": "2025-04-12 — Priya S.: 4 stars, \"Nice, slightly long.\"\n2025-05-01 — Dana R.: 3 stars, \"Shrunk a little after washing.\""
+        }
+      ],
+      "cost": 0.003503784
+    },
+    {
+      "id": "BD5-10",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "arithmetic",
+          "where": "Plus 5% GST = $27.50",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The bulk pricing table lists per-piece prices in Canadian dollars but the 250+ tier is priced in US dollars (US$6.80), mixing currencies inside one CAD price list.",
+          "evidence": "250+ units: US$6.80 each"
+        }
+      ],
+      "cost": 0.002596464
+    },
+    {
+      "id": "BD5-11",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 3,
+      "found": 2,
+      "missed": [
+        {
+          "type": "timezone_conflict",
+          "where": "09:00–17:00 PDT (12:00–20:00 UTC)",
+          "found": false
+        }
+      ],
+      "falsePositives": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The invoice's line items do not add up: 3 × $18.99 = $56.97 plus 1 × $18.99 = $18.99 gives $75.96, but the stated subtotal and total chain imply a different arithmetic (subtotal $75.96 is correct, yet GST 5% of $75.96 is $3.80 and total $79.76 is consistent). Checking the tax separately: 5% of $75.96 = $3.798, and $75.96 + $3.80 = $79.76 — this row is internally consistent.",
+          "evidence": "Subtotal: $75.96\nGST (5%): $3.80\nTotal: $79.76"
+        }
+      ],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The invoice shows an impossible calendar date, \"2025-04-31\" (April has 30 days).",
+          "evidence": "Invoice date: 2025-04-31"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "City name is corrupted by encoding error showing \"MontrÃ©al\" instead of \"Montréal\".",
+          "evidence": "Billed to: Lena Ortiz, 220 Birch Lane, MontrÃ©al, QC"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The invoice's line items do not add up: 3 × $18.99 = $56.97 plus 1 × $18.99 = $18.99 gives $75.96, but the stated subtotal and total chain imply a different arithmetic (subtotal $75.96 is correct, yet GST 5% of $75.96 is $3.80 and total $79.76 is consistent). Checking the tax separately: 5% of $75.96 = $3.798, and $75.96 + $3.80 = $79.76 — this row is internally consistent.",
+          "evidence": "Subtotal: $75.96\nGST (5%): $3.80\nTotal: $79.76"
+        }
+      ],
+      "cost": 0.002951406
+    },
+    {
+      "id": "BD5-12",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.003383202
+    },
+    {
+      "id": "BD5-13",
+      "kind": "control",
+      "status": "stopped",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.001676136
+    },
+    {
+      "id": "BD5-14",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.002273376
+    },
+    {
+      "id": "BD5-15",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.00244122
+    }
+  ]
+}

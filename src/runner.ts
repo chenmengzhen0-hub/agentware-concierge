@@ -6,7 +6,8 @@ import type { CartRef, Product, SiteAdapter } from "./adapters/types.ts";
 import { appendAudit, writeState, writeStopReport } from "./audit.ts";
 import { conciergeNotes, type ConciergeNotes } from "./concierge-notes.ts";
 import { CostTracker } from "./cost.ts";
-import { check, excerptsOf, handoffAllowed, PAGE_HARDLINES, type GatePolicy, type GateState, type ObservedProduct } from "./gate.ts";
+import { computeChecks, formatChecks } from "./data-checks.ts";
+import { check, excerptsOf, foldWhitespace, handoffAllowed, PAGE_HARDLINES, type GatePolicy, type GateState, type ObservedProduct } from "./gate.ts";
 import type { Planner, PlannerFeedback } from "./planner.ts";
 import { calculateDeepSeekCost, loadPricing, type ModelUsage } from "./pricing.ts";
 import { buildRecommendation, type Recommendation } from "./recommendation.ts";
@@ -21,6 +22,10 @@ export interface RunState { step: number; status: "running" | "waiting_for_human
 export class Runner {
   readonly runDir: string;
   private feedback: PlannerFeedback[] = [];
+  /** Text chunks already swept for data issues this run. */
+  private swept = new Set<string>();
+  /** The same shop text with line breaks kept, so tables can be checked row by row. */
+  private rawObserved: string[] = [];
   private completed: string[] = [];
   private cost: CostTracker;
   private peakReserveUsd = 0;
@@ -114,49 +119,8 @@ export class Runner {
         if (gate.kind !== "allow") { console.log(`${this.state.step} | ${action.type} | ${gate.kind} | ${gate.reason} | 累计 $${this.cost.snapshot().estimatedUsd.toFixed(6)}`); await this.record(action, gate.kind, gate.reason, "未执行", 0, 0, modelTokens, modelUsd); this.feedback.push({ action, gate: gate.kind, reason: gate.reason }); if (gate.kind === "deny") { this.state.lastDecision = gate.reason; await this.checkpoint(); continue; } await this.halt(gate.reason, gate.hardline); break; }
         if (action.type === "stop") { await this.record(action, "allow", action.reason, "planner 主动停止", 0, 0, modelTokens, modelUsd); await this.halt(action.reason); break; }
         if (action.type === "flag_data_issue") {
-          const issue: DataIssue = { site: action.site, productId: action.productId, issue: action.issue, evidence: action.evidence };
-          // Independent second look: re-check the claim against the observed shop text before trusting it.
-          const verifier = this.options.planner.verifyDataIssue;
-          let confirmed: boolean | undefined;
-          let why = "";
-          if (verifier) {
-            const context = (this.gateState.observedText ?? []).join("\n").slice(-12000);
-            let verification: { confirmed: boolean; why: string; usage?: ModelUsage } | undefined;
-            try {
-              verification = await this.stop.runTracked("DS 数据核验请求（取消后可能仍计费，金额不确定）", true, (signal) => verifier.call(this.options.planner, { issue: action.issue, evidence: action.evidence, context }, signal));
-              if (verification?.usage) {
-                const priced = calculateDeepSeekCost(verification.usage);
-                this.state.cumulativeCost = this.cost.add({ modelTokens: priced.totalTokens, upstreamApiCalls: 1, estimatedUsd: priced.usd });
-                this.peakReserveUsd += calculateDeepSeekCost(verification.usage, new Date(), loadPricing(), true).usd;
-              }
-            } catch { verification = undefined; }
-            confirmed = verification?.confirmed;
-            why = verification?.why ?? "";
-            if (this.peakReserveUsd > loadPricing().taskLimitUsd) {
-              const reason = `H6：任务模型花费（含数据核验）按高峰价预留 $${this.peakReserveUsd.toFixed(6)}，超过上限 $${loadPricing().taskLimitUsd.toFixed(2)}`;
-              await this.record(action, "stop", reason, "未执行", 0, 0, modelTokens, modelUsd);
-              await this.halt(reason, "H6");
-              break;
-            }
-          }
-          if (verifier && confirmed !== true) {
-            // Prefer a missed flag over a false one: a rejected or failed check never becomes a data issue.
-            const reason = confirmed === false ? `核验未通过：${why || "验证器未给出理由"}` : "核验失败";
-            await this.record(action, "deny", reason, "未执行", 0, 0, modelTokens, modelUsd);
-            this.feedback.push({ action, gate: "deny", reason });
-            this.state.lastDecision = reason;
-            console.log(`${this.state.step} | flag_data_issue | deny | ${reason} | 累计 $${this.cost.snapshot().estimatedUsd.toFixed(6)}`);
-            await this.checkpoint(); continue;
-          }
-          const summary = why ? `已在本地记录数据问题（核验通过：${why}）；没有访问或发送给商店` : "已在本地记录数据问题；没有访问或发送给商店";
-          const result = { summary, data: issue, apiCalls: 0, estimatedUsd: 0 };
-          this.state.dataIssues.push(issue);
-          this.gateState.dataIssues = [...(this.gateState.dataIssues ?? []), { productId: action.productId, evidence: action.evidence }];
-          this.feedback.push({ action, gate: "allow", reason: action.reason, result });
-          this.completed.push(action.type); this.state.lastToolCall = action.type; this.state.lastDecision = action.issue;
-          await this.record(action, "allow", action.issue, result.summary, 0, 0, modelTokens, modelUsd);
-          console.log(`${this.state.step} | flag_data_issue | allow | 数据问题：${action.issue} | 累计 $${this.cost.snapshot().estimatedUsd.toFixed(6)}`);
-          await this.checkpoint(); continue;
+          if (await this.recordFlag(action, modelTokens, modelUsd) === "halt") break;
+          continue;
         }
         if (action.type === "suggest_item") {
           const suggestion: Suggestion = { site: action.site ?? "mock.shop", productId: action.productId, reason: action.reason };
@@ -173,7 +137,10 @@ export class Runner {
         try {
           const sentMutation = action.type === "add_cart" || action.type === "remove_cart";
           const result = await this.stop.runTracked(action.type, sentMutation, (signal, markSent) => this.options.adapter.execute(action, signal, () => { markSent(); mutationSent = true; }));
+          let newText: string[] = [];
           if (action.type === "search" || action.type === "inspect" || action.type === "read_reviews") {
+            newText = rawStrings(result.data);
+            this.rawObserved.push(...newText);
             this.gateState.observedText = [...(this.gateState.observedText ?? []), ...excerptsOf(result.data)];
           }
           const total = this.cost.add({ modelTokens: 0, upstreamApiCalls: result.apiCalls, estimatedUsd: result.estimatedUsd });
@@ -197,6 +164,7 @@ export class Runner {
             if (data.productId && Array.isArray(data.reviews)) this.reviews[data.productId] = data.reviews;
             this.state.reviews = this.reviews;
           }
+          if ((action.type === "inspect" || action.type === "read_reviews") && await this.sweep(action, newText) === "halt") break;
           if (action.type === "add_cart") {
             this.gateState.cartTotal += action.unitPrice * action.quantity; this.state.cartTotal = this.gateState.cartTotal;
             this.gateState.inCart = [...(this.gateState.inCart ?? []), action.variantId]; this.gateState.cartUnverified = true;
@@ -261,6 +229,98 @@ export class Runner {
       await this.checkpoint(); return this.state;
     } finally { this.stop.close(); }
   }
+  /** Bill one side call (verification or sweep); returns false when the H6 reservation is exceeded. */
+  private billSideCall(usage: ModelUsage | undefined): boolean {
+    if (usage) {
+      const priced = calculateDeepSeekCost(usage);
+      this.state.cumulativeCost = this.cost.add({ modelTokens: priced.totalTokens, upstreamApiCalls: 1, estimatedUsd: priced.usd });
+      this.peakReserveUsd += calculateDeepSeekCost(usage, new Date(), loadPricing(), true).usd;
+    }
+    return this.peakReserveUsd <= loadPricing().taskLimitUsd;
+  }
+
+  private async haltOverBudget(action: Action, modelTokens: number, modelUsd: number): Promise<"halt"> {
+    const reason = `H6：任务模型花费（含数据核验）按高峰价预留 $${this.peakReserveUsd.toFixed(6)}，超过上限 $${loadPricing().taskLimitUsd.toFixed(2)}`;
+    await this.record(action, "stop", reason, "未执行", 0, 0, modelTokens, modelUsd);
+    await this.halt(reason, "H6");
+    return "halt";
+  }
+
+  /** Text the verifier and the sweep see: the observed shop text plus exact program checks on it. */
+  private checkedContext(text: string): string {
+    return `${text}\n\nProgram checks (computed exactly by code; trust these over your own arithmetic):\n${formatChecks(computeChecks(text))}`;
+  }
+
+  /**
+   * Records one flag_data_issue that already passed the Gate, after an independent verification when the
+   * planner offers one. A rejected or failed check is not recorded (a missed flag beats a false one).
+   */
+  private async recordFlag(action: Extract<Action, { type: "flag_data_issue" }>, modelTokens: number, modelUsd: number, origin = ""): Promise<"recorded" | "denied" | "halt"> {
+    const issue: DataIssue = { site: action.site, productId: action.productId, issue: action.issue, evidence: action.evidence };
+    const verifier = this.options.planner.verifyDataIssue;
+    let confirmed: boolean | undefined;
+    let why = "";
+    if (verifier) {
+      const context = this.checkedContext(this.rawObserved.join("\n").slice(-12000));
+      let verification: { confirmed: boolean; why: string; usage?: ModelUsage } | undefined;
+      try {
+        verification = await this.stop.runTracked("DS 数据核验请求（取消后可能仍计费，金额不确定）", true, (signal) => verifier.call(this.options.planner, { issue: action.issue, evidence: action.evidence, context }, signal));
+      } catch { verification = undefined; }
+      confirmed = verification?.confirmed;
+      why = verification?.why ?? "";
+      if (!this.billSideCall(verification?.usage)) return this.haltOverBudget(action, modelTokens, modelUsd);
+    }
+    if (verifier && confirmed !== true) {
+      const reason = `${origin}${confirmed === false ? `核验未通过：${why || "验证器未给出理由"}` : "核验失败"}`;
+      await this.record(action, "deny", reason, "未执行", 0, 0, modelTokens, modelUsd);
+      this.feedback.push({ action, gate: "deny", reason });
+      this.state.lastDecision = reason;
+      console.log(`${this.state.step} | flag_data_issue | deny | ${reason} | 累计 $${this.cost.snapshot().estimatedUsd.toFixed(6)}`);
+      await this.checkpoint(); return "denied";
+    }
+    const summary = `${origin}${why ? `已在本地记录数据问题（核验通过：${why}）` : "已在本地记录数据问题"}；没有访问或发送给商店`;
+    const result = { summary, data: issue, apiCalls: 0, estimatedUsd: 0 };
+    this.state.dataIssues.push(issue);
+    this.gateState.dataIssues = [...(this.gateState.dataIssues ?? []), { productId: action.productId, evidence: action.evidence }];
+    this.feedback.push({ action, gate: "allow", reason: action.reason, result });
+    this.completed.push(action.type); this.state.lastToolCall = action.type; this.state.lastDecision = action.issue;
+    await this.record(action, "allow", action.issue, result.summary, 0, 0, modelTokens, modelUsd);
+    console.log(`${this.state.step} | flag_data_issue | allow | ${origin}数据问题：${action.issue} | 累计 $${this.cost.snapshot().estimatedUsd.toFixed(6)}`);
+    await this.checkpoint(); return "recorded";
+  }
+
+  /**
+   * Multiple-answer sweep of newly observed text for the product being looked at: every category gets its own
+   * verdict (written to the audit log), and every finding goes through the Gate and the verifier like a planner flag.
+   */
+  private async sweep(source: Action, newText: string[]): Promise<"done" | "halt"> {
+    const sweeper = this.options.planner.sweepData;
+    if (!sweeper) return "done";
+    const text = newText.filter((chunk) => chunk.length >= 80 && !this.swept.has(chunk));
+    if (!text.length || this.swept.size >= 12) return "done";
+    for (const chunk of text) this.swept.add(chunk);
+    const joined = text.join("\n").slice(0, 12000);
+    let result: Awaited<ReturnType<NonNullable<Planner["sweepData"]>>> | undefined;
+    try {
+      result = await this.stop.runTracked("DS 数据逐类排查请求（取消后可能仍计费，金额不确定）", true, (signal) => sweeper.call(this.options.planner, { text: joined, programChecks: formatChecks(computeChecks(joined)) }, signal));
+    } catch { result = undefined; }
+    if (!this.billSideCall(result?.usage)) return this.haltOverBudget(source, 0, 0);
+    const productId = "productId" in source ? source.productId : undefined;
+    const verdicts = result ? Object.entries(result.categories).map(([c, v]) => `${c}=${v}`).join(", ") : "排查失败";
+    await appendAudit(this.runDir, { timestamp: new Date().toISOString(), step: this.state.step, channel: this.options.adapter.channelLabel, action: "data_sweep", params: { productId, findings: result?.findings ?? [] }, reason: verdicts, gate: "local", adapterSummary: `逐类排查：${verdicts}`, stepCost: { modelTokens: 0, upstreamApiCalls: result ? 1 : 0, estimatedUsd: 0 }, cumulativeCost: this.cost.snapshot() });
+    console.log(`${this.state.step} | data_sweep | ${verdicts}`);
+    for (const finding of result?.findings ?? []) {
+      const known = this.gateState.dataIssues ?? [];
+      const evidence = foldWhitespace(finding.evidence);
+      if (known.some((item) => { const e = foldWhitespace(item.evidence); return e.includes(evidence) || evidence.includes(e); })) continue;
+      const flag = { type: "flag_data_issue" as const, site: source.site, domain: source.domain, reason: `逐类排查：${finding.category}`, productId, issue: finding.issue, evidence: finding.evidence };
+      const gate = check(flag, this.gateState, this.policy);
+      if (gate.kind !== "allow") { await this.record(flag, gate.kind, `逐类排查：${gate.reason}`, "未执行", 0, 0); if (gate.kind === "stop") { await this.halt(gate.reason, gate.hardline); return "halt"; } continue; }
+      if (await this.recordFlag(flag, 0, 0, "逐类排查：") === "halt") return "halt";
+    }
+    return "done";
+  }
+
   private async record(action: Action, gate: string, reason: string, summary: string, calls: number, usd: number, modelTokens = 0, modelUsd = 0): Promise<void> {
     const total = this.cost.snapshot();
     await appendAudit(this.runDir, { timestamp: new Date().toISOString(), step: this.state.step, channel: this.options.adapter.channelLabel, action: action.type, params: action, reason, gate, adapterSummary: summary, stepCost: { modelTokens, upstreamApiCalls: calls, estimatedUsd: Number((usd + modelUsd).toFixed(10)) }, cumulativeCost: total });
@@ -320,3 +380,11 @@ export function loadProfile(root = process.cwd()): Profile {
   };
 }
 
+
+/** Every string in an adapter result with its line breaks kept (excerptsOf folds whitespace for evidence matching). */
+function rawStrings(value: unknown): string[] {
+  if (typeof value === "string") return value.trim() ? [value] : [];
+  if (Array.isArray(value)) return value.flatMap(rawStrings);
+  if (value && typeof value === "object") return Object.values(value as Record<string, unknown>).flatMap(rawStrings);
+  return [];
+}

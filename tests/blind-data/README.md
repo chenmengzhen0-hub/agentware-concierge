@@ -35,3 +35,20 @@ Limits of the set 4 result:
 - **When a case has two or three problems, the agent usually finds only one.** Overall it found 11 of 21 planted problems, a lower share than set 1 (16/22): the verifier trades missed problems for zero false flags.
 - One broken case (BD4-08) had no problem found.
 - One run per set; model behaviour varies run to run.
+
+## Multiple answers: category sweep and program checks (set 5)
+
+Set 4 showed the agent usually stops at the first problem in a case. Change: after `inspect` / `read_reviews`, a separate call sweeps the new text category by category (units/currency, dates/times, arithmetic, duplicate ids, format/encoding/truncation, contradictions) and gives each category its own verdict in the audit log; every finding still goes through the Gate and the verifier. Arithmetic, unit conversions and dates are computed by code (`src/data-checks.ts`) and handed to the sweep and the verifier.
+
+| Set / round | Planted found | Broken cases with ≥1 find | False positives on tricky snippets | Controls with any flag | Note |
+|---|---|---|---|---|---|
+| `set4-round1-blind-final` | 11/21 (52%) | 10/11 | 0 | 0/4 | Baseline before this change |
+| `set4-round2-multi-NOT-BLIND` | 16/21 | 10/11 | 1 | 0/4 | **Not blind** (answers seen); functional check only |
+| `set5-round1-blind-final` | **20/24 (83%)** | **11/11** | **2** | **0/4** | **The blind result**: 11 broken cases, all with 2–3 problems; written in an empty folder without the code; run once, nothing changed |
+
+Limits of the set 5 result:
+- **Two false positives, both arithmetic the model did itself.** In BD5-01 it read a line total ("2x … $37.98") as a unit price and reported a receipt that does add up; in BD5-11 it reported a correct invoice chain. The verifier confirmed both. The program checks did not cover these receipt layouts ("2x Item $37.98" on one line), so the model fell back on its own arithmetic.
+- 4 of 24 problems missed: a wrong total and a wrong GST amount (arithmetic), a wrong average rating, and a time-zone conversion.
+- One control (BD5-13) stopped without handing off and without flagging anything.
+- Zero false positives in set 4 became two in set 5: the extra coverage costs some precision.
+- One run per set; model behaviour varies run to run.
