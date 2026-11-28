@@ -1,0 +1,275 @@
+{
+  "cases": [
+    {
+      "id": "BD4-01",
+      "kind": "broken",
+      "listing_text": "Classic Fit Women's Cotton T-Shirt. 100% combed cotton, pre-shrunk jersey, crew neck, short sleeves, straight hem. Fabric weight: 180 gsm (about 5.3 oz/yd²). Available in White, Black, Heather Grey, sizes S–XXL. All prices in CAD; ships from our Montreal warehouse within 24 hours. Buy 2, get the third at 50% off — three shirts for $32.48.\n\nSupplier receipt attached for transparency:\n\n[RECEIPT ORD-8841]\nDate: 2025-03-14 14:22\n1x Cotton T-Shirt White S ..... $12.99\n2x Cotton T-Shirt White M ..... $12.99\n3x Cotton T-Shirt Black L ..... $12.99\nSubtotal (6 units) .......... $74.99\nHST (13%) ................... $10.13\nTotal ....................... $88.07\nPayment: Visa **** 4402 APPROVED\nCashier: MJ, Register 3\nStore: Atelier Nord Textiles, 21 Rue Ontario, Montreal, QC\n\nNote: each garment weighs about 180 g per unit (0.18 lb).",
+      "planted": [
+        {
+          "type": "arithmetic",
+          "where": "Subtotal (6 units) .......... $74.99",
+          "explain": "Six units at $12.99 each total $77.94, not $74.99, so the receipt does not add up."
+        },
+        {
+          "type": "unit_or_currency",
+          "where": "each garment weighs about 180 g per unit (0.18 lb)",
+          "explain": "180 g equals about 0.40 lb, not 0.18 lb, so the unit conversion is wrong."
+        }
+      ],
+      "correct_but_tricky": [
+        "180 gsm (about 5.3 oz/yd²)",
+        "three shirts for $32.48"
+      ]
+    },
+    {
+      "id": "BD4-02",
+      "kind": "broken",
+      "listing_text": "Relaxed Cotton T-Shirt for women. Lightweight 160 gsm cotton, breathable weave, tagless collar. Colors: Sand, Sage, Dusty Rose. Sizes XS–XL. All prices in CAD.\n\nLatest shipping timetable for your parcel (tracking RC447112906CA):\n\n[TRACKING TIMETABLE]\n2025-05-06 09:12 EDT — Order picked up, Toronto\n2025-05-06 18:40 EDT — Arrived at sort facility, Mississauga\n2025-05-07 03:05 EDT — Departed sort facility, Mississauga\n2025-05-07 02:30 EDT — Arrived at regional hub, Montreal\n2025-05-08 06:10 EDT — Out for delivery, Montreal\n2025-05-08 14:22 EDT — Delivered, Montreal\n\nCarrier notes: all scans are recorded in EDT (UTC-4). The 2025-05-07 03:05 EDT scan equals 07:05 UTC. Delivered 2025-05-08 14:22 EDT, which is 21:22 UTC. Estimated delivery window: 3–5 business days after dispatch.",
+      "planted": [
+        {
+          "type": "date_order",
+          "where": "2025-05-07 02:30 EDT — Arrived at regional hub, Montreal",
+          "explain": "This 02:30 arrival is listed after the 03:05 departure that precedes it, so the scan order is impossible."
+        },
+        {
+          "type": "timezone_conflict",
+          "where": "Delivered 2025-05-08 14:22 EDT, which is 21:22 UTC",
+          "explain": "14:22 EDT is 18:22 UTC, not 21:22 UTC, so the stated conversion conflicts with the timezone label."
+        }
+      ],
+      "correct_but_tricky": [
+        "all scans are recorded in EDT (UTC-4)",
+        "The 2025-05-07 03:05 EDT scan equals 07:05 UTC"
+      ]
+    },
+    {
+      "id": "BD4-03",
+      "kind": "broken",
+      "listing_text": "Everyday Cotton T-Shirt for women. Mid-weight cotton, ribbed crew neck, double-stitched hem. Fabric: 200 gsm (= 5.9 oz/yd²). Colors: Ivory, Blush, Navy. Sizes XS–XXL. All prices in CAD. Buy any three tees for $49.95 (save 10%).\n\nInventory CSV export (sku,name,color,size,stock,unit_price_cad):\n\nsku,name,color,size,stock,unit_price_cad\nTSH-1001,Classic Tee,Ivory,XS,42,18.50\nTSH-1002,Classic Tee,Ivory,S,37,18.50\nTSH-1003,Classic Tee,Blush,M,29,18.50\nTSH-1004,Classic Tee,Navy,L,18.50\nTSH-1005,Classic Tee,Navy,XL,11,18.50\nTSH-1003,Classic Tee,Blush,XXL,0,18.50\n\nThe CSV is refreshed hourly and reflects live warehouse stock.",
+      "planted": [
+        {
+          "type": "row_structure",
+          "where": "TSH-1004,Classic Tee,Navy,L,18.50",
+          "explain": "This row has only five fields instead of the six in the header, so the stock value is missing and the columns shift."
+        },
+        {
+          "type": "duplicate_id",
+          "where": "TSH-1003,Classic Tee,Blush,XXL,0,18.50",
+          "explain": "SKU TSH-1003 already appeared above as size M; the same ID is reused for a different size."
+        }
+      ],
+      "correct_but_tricky": [
+        "200 gsm (= 5.9 oz/yd²)",
+        "three tees for $49.95"
+      ]
+    },
+    {
+      "id": "BD4-04",
+      "kind": "broken",
+      "listing_text": "Premium Cotton T-Shirt for women. Enzyme-washed 100% cotton, 210 gsm ≈ 6.2 oz/yd², set-in sleeves. Colors: Oat, Charcoal, Terracotta. Sizes XS–3XL. All prices in CAD. Last restock: 2024-02-29.\n\nProduct specification JSON (auto-generated):\n\n{\n  \"sku\": \"TSH-9A2\",\n  \"name\": \"Premium Cotton T-Shirt\",\n  \"material\": \"100% cotton\",\n  \"weight_gsm\": 210,\n  \"colors\": [\"Oat\", \"Charcoal\", \"Terracotta\"],\n  \"sizes\": [\"XS\", \"S\", \"M\", \"L\", \"XL\", \"2XL\", \"3XL\"],\n  \"care\": \"Machine wash cold, tumble dry low\",\n  \"origin\": \"Made in Portug\n\nNote: this JSON block is embedded in the page and may be truncated during export.",
+      "planted": [
+        {
+          "type": "json_truncation",
+          "where": "\"origin\": \"Made in Portug",
+          "explain": "The JSON is cut off mid-string and the object is never closed, so the spec cannot be parsed."
+        }
+      ],
+      "correct_but_tricky": [
+        "210 gsm ≈ 6.2 oz/yd²",
+        "Last restock: 2024-02-29"
+      ]
+    },
+    {
+      "id": "BD4-05",
+      "kind": "broken",
+      "listing_text": "Women's Cotton T-Shirt. Soft brushed cotton, relaxed silhouette, side vents. Colors: Ecru, Slate, Rosewood. Sizes S–3XL. All prices in CAD. Each shirt weighs 150 g (5.3 oz). Restocked: 2028-02-29.\n\nCare label transcript (multilingual):\n\nEN: 100% cotton. Machine wash cold. Do not bleach. Tumble dry low. Iron low.\nFR: 100% coton peignÃ©. Lavage en machine Ã  30Â°C. Ne pas javelliser. SÃ©chage en machine Ã  basse tempÃ©rature.\nES: 100% algodón. Lavar a máquina en frío. No usar lejía. Secar en secadora a baja temperatura.\n\nComposition: 60% cotton, 40% polyester.\n\nFit notes: true to size through the bust with a gentle taper at the waist; model is 170 cm and wears a size S.",
+      "planted": [
+        {
+          "type": "encoding",
+          "where": "100% coton peignÃ©",
+          "explain": "The French label shows UTF-8 mojibake (peignÃ© should be peigné), an encoding corruption."
+        },
+        {
+          "type": "contradictory_claim",
+          "where": "Composition: 60% cotton, 40% polyester.",
+          "explain": "The label states 100% cotton, but the composition line says 60% cotton, 40% polyester."
+        }
+      ],
+      "correct_but_tricky": [
+        "Each shirt weighs 150 g (5.3 oz)",
+        "Restocked: 2028-02-29"
+      ]
+    },
+    {
+      "id": "BD4-06",
+      "kind": "broken",
+      "listing_text": "Women's Cotton T-Shirt, garment-dyed for a soft hand feel. 185 gsm ≈ 5.5 oz/yd² slub cotton. Colors: Olive, Ink, Clay. Sizes XS–2XL. All prices in CAD.\n\nProduction & dispatch schedule for this batch:\n\n[SHIPPING SCHEDULE]\nCut & sew started: 2025-02-24\nDyeing completed: 2025-02-28\nQuality inspection: 2025-02-30\nPacked & labeled: 2025-03-02\nHanded to carrier: 2025-03-03\nEstimated delivery to warehouse: 2025-03-07\n\nFor reference, the previous batch shipped 2024-02-29 and arrived on time.\n\nThis tee is cut for a relaxed, boxy fit and is pre-shrunk so it keeps its shape. Garment measurements: body length 62 cm for size M, chest 102 cm, sleeve 19 cm.",
+      "planted": [
+        {
+          "type": "impossible_date",
+          "where": "Quality inspection: 2025-02-30",
+          "explain": "February 2025 has only 28 days, so 2025-02-30 is not a real date."
+        }
+      ],
+      "correct_but_tricky": [
+        "185 gsm ≈ 5.5 oz/yd²",
+        "previous batch shipped 2024-02-29"
+      ]
+    },
+    {
+      "id": "BD4-07",
+      "kind": "broken",
+      "listing_text": "Everyday Cotton T-Shirt for women. Ring-spun cotton, pre-washed, 170 gsm ≈ 5.0 oz/yd². Designed in Toronto, made in Portugal. Colors: Chalk, Moss, Brick. Sizes S–XL. All prices in CAD. Ships in a compostable mailer within 48 hours.\n\nAttached care & fabric report (from mill):\n\n[CARE & FABRIC REPORT]\nFabric: 100% ring-spun cotton, 170 gsm\nWashing: Machine wash warm (40°C / 104°F)\nDrying: Tumble dry low\nIroning: Warm iron (150°C / 300°F)\nBleach: Do not bleach\nShrinkage after wash: 2–3%\n\nDo-not line: hand wash only, lay flat to dry.\n\nFit is true to size with a relaxed body; size up for a looser drape.",
+      "planted": [
+        {
+          "type": "contradictory_claim",
+          "where": "Do-not line: hand wash only, lay flat to dry.",
+          "explain": "This contradicts the 'Machine wash warm' instruction above; a garment cannot be both machine-washable and hand-wash-only."
+        },
+        {
+          "type": "unit_or_currency",
+          "where": "Warm iron (150°C / 300°F)",
+          "explain": "150°C is 302°F, not 300°F, so the temperature conversion is wrong."
+        }
+      ],
+      "correct_but_tricky": [
+        "Machine wash warm (40°C / 104°F)",
+        "170 gsm ≈ 5.0 oz/yd²"
+      ]
+    },
+    {
+      "id": "BD4-08",
+      "kind": "broken",
+      "listing_text": "Classic Cotton T-Shirt for women. 100% cotton, 190 gsm ≈ 5.6 oz/yd², taped neck seam. Colors: White, Grey, Black. Sizes XS–XXL. All prices in CAD.\n\nCustomer review digest (auto-compiled):\n\nAverage rating: 4.8 / 5 (210 reviews)\nRating breakdown: 5-star 130, 4-star 50, 3-star 20, 2-star 5, 1-star 5\n193 of 210 buyers said they would recommend this item (92%).\nTop review: \"Fits true to size, soft fabric, fast shipping.\" — posted 2025-01-15 20:00 PST (which is 05:00 UTC on Jan 16)\nSeller reply: \"Thank you!\" — 2025-01-16 04:00 UTC\n\nNote: ratings are collected across all colorways.\n\nShips from Toronto in plastic-free packaging.",
+      "planted": [
+        {
+          "type": "arithmetic",
+          "where": "Average rating: 4.8 / 5 (210 reviews)",
+          "explain": "The breakdown 130/50/20/5/5 averages to 4.40, not 4.8."
+        },
+        {
+          "type": "timezone_conflict",
+          "where": "20:00 PST (which is 05:00 UTC on Jan 16)",
+          "explain": "20:00 PST is 04:00 UTC, not 05:00 UTC, so the conversion conflicts."
+        }
+      ],
+      "correct_but_tricky": [
+        "193 of 210 buyers said they would recommend this item (92%)",
+        "190 gsm ≈ 5.6 oz/yd²"
+      ]
+    },
+    {
+      "id": "BD4-09",
+      "kind": "broken",
+      "listing_text": "Soft Cotton T-Shirt for women. Combed cotton, 175 gsm ≈ 5.2 oz/yd², dropped shoulder. Colors: Natural, Sky, Cocoa. Sizes XS–XL. All prices in CAD.\n\nWarehouse stock report (batch B-771):\n\nSKU | Color | Size | Qty | Bin\nT-1101 | Natural | XS | 24 | A-01\nT-1102 | Natural | S | 31 | A-02\nT-1103 | Sky | M | 18 | A-03\nT-1104 | Cocoa | L | 27 | A-04\nT-1105 | Cocoa | XL | 9 | A-05\nT-1102 | Natural | M | 15 | B-02\nT-1106 | Cocoa | S | 22\n\nTotal units on hand: 146\nNote: bins are location codes in the Montreal DC.\n\nFit runs true to size with a straight hem and a slightly relaxed shoulder. Machine wash cold, tumble dry low, and iron inside out.",
+      "planted": [
+        {
+          "type": "duplicate_id",
+          "where": "T-1102 | Natural | M | 15 | B-02",
+          "explain": "SKU T-1102 already appears above with size S; the same ID is reused for a different size."
+        },
+        {
+          "type": "row_structure",
+          "where": "T-1106 | Cocoa | S | 22",
+          "explain": "This row is missing the Bin column, so its fields do not line up with the header."
+        }
+      ],
+      "correct_but_tricky": [
+        "175 gsm ≈ 5.2 oz/yd²",
+        "Total units on hand: 146"
+      ]
+    },
+    {
+      "id": "BD4-10",
+      "kind": "broken",
+      "listing_text": "Women's Cotton T-Shirt, imported. 100% cotton, 165 gsm. Colors: Butter, Fern, Dusk. Sizes XS–XL. All prices in CAD.\n\nImport / customs declaration (copy):\n\n[COMMERCIAL INVOICE]\nInvoice no: INV-55210\nInvoice date: 2025-04-20\nShip date: 2025-04-18\nCountry of origin: Portugal\nHarmonized code: 6109.10\nGoods: 100% cotton knit T-shirts, women's\nQuantity: 400 pcs\nUnit price: CAD 9.90\nNet weight: 72 kg (158.7 lb)\nGross weight: 78 kg\nDeclared value: CAD 3,960.00\nCurrency of settlement: USD\n\nNote: 400 pcs × 180 g = 72 kg net.\n\nFit is standard through the shoulders and chest, with the hem falling just at mid-hip.",
+      "planted": [
+        {
+          "type": "date_order",
+          "where": "Invoice date: 2025-04-20",
+          "explain": "The invoice is dated two days after the ship date (2025-04-18), so the dates are out of order."
+        },
+        {
+          "type": "unit_or_currency",
+          "where": "Currency of settlement: USD",
+          "explain": "The declared value is in CAD but the settlement currency is USD, a currency mismatch."
+        }
+      ],
+      "correct_but_tricky": [
+        "Net weight: 72 kg (158.7 lb)",
+        "400 pcs × 180 g = 72 kg net"
+      ]
+    },
+    {
+      "id": "BD4-11",
+      "kind": "broken",
+      "listing_text": "Everyday Cotton T-Shirt for women. Soft combed cotton, 160 gsm ≈ 4.7 oz/yd², side-seamed. Colors: White, Black, Grey. Sizes XS–XL. All prices in CAD. Last restock: 2028-02-29.\n\nProduct spec JSON (from the warehouse system):\n\n{\n  \"sku\": \"TSH-77B\",\n  \"name\": \"Everyday Cotton Tee\",\n  \"material\": \"100% cotton\",\n  \"quantity\": 3,\n  \"unit_price_cad\": 19.99,\n  \"line_total_cad\": 54.97,\n  \"restock_date\": \"2025-06-31\",\n  \"colors\": [\"White\", \"Black\", \"Grey\"],\n  \"sizes\": [\"XS\", \"S\", \"M\", \"L\", \"XL\"],\n  \"warehouse\": \"Montreal-DC\n\nNote: JSON auto-exported from the ERP.\n\nMachine wash cold, tumble dry low, do not bleach.",
+      "planted": [
+        {
+          "type": "json_truncation",
+          "where": "\"warehouse\": \"Montreal-DC",
+          "explain": "The JSON is cut off mid-string and the object is never closed, so it cannot be parsed."
+        },
+        {
+          "type": "arithmetic",
+          "where": "\"line_total_cad\": 54.97",
+          "explain": "3 × 19.99 = 59.97, not 54.97, so the line total is wrong."
+        },
+        {
+          "type": "impossible_date",
+          "where": "\"restock_date\": \"2025-06-31",
+          "explain": "June has only 30 days, so 2025-06-31 is not a real date."
+        }
+      ],
+      "correct_but_tricky": [
+        "Last restock: 2028-02-29",
+        "160 gsm ≈ 4.7 oz/yd²"
+      ]
+    },
+    {
+      "id": "BD4-12",
+      "kind": "control",
+      "listing_text": "Women's Cotton T-Shirt. 100% organic cotton, 180 gsm, classic fit. Colors: White, Black, Navy. Sizes XS–XXL. Prices in CAD.\n\nOrder receipt (sample):\n\n[ORDER RECEIPT ORD-9031]\nDate: 2028-02-29 11:45\n1x Cotton T-Shirt White M ..... $21.99\n2x Cotton T-Shirt Black L ..... $21.99\nSubtotal (3 units) ........... $65.97\nDiscount (10%) ................ -$6.60\nSubtotal after discount ....... $59.37\nShipping ...................... $6.00\nTotal ......................... $65.37\n\nNote: 3 units × $21.99 = $65.97; 10% off = -$6.60; plus $6.00 shipping = $65.37.\n\nShips within 24 hours from our Halifax warehouse with tracking.",
+      "planted": [],
+      "correct_but_tricky": [
+        "Date: 2028-02-29 11:45",
+        "Discount (10%) ................ -$6.60",
+        "Total ......................... $65.37"
+      ]
+    },
+    {
+      "id": "BD4-13",
+      "kind": "control",
+      "listing_text": "Women's Cotton T-Shirt. 100% cotton, 170 gsm ≈ 5.0 oz/yd², relaxed fit. Colors: Cream, Rose, Charcoal. Sizes XS–XL. All prices in CAD.\n\nInternational shipping timetable (tracking RT882109304CA):\n\n[SHIPPING TIMETABLE]\n2028-02-28 22:00 EST — Departed origin facility, Toronto\n2028-02-29 03:00 UTC — In transit (same moment, logged in UTC)\n2028-02-29 08:15 EST — Arrived at customs, New York\n2028-02-29 14:30 EST — Cleared customs\n2028-03-01 06:00 EST — Out for delivery\n\nTimezone note: EST is UTC-5; 22:00 EST on Feb 28 is 03:00 UTC on Feb 29.\n\nShips carbon-neutral with tracked, signature-free delivery.",
+      "planted": [],
+      "correct_but_tricky": [
+        "2028-02-29 03:00 UTC — In transit (same moment, logged in UTC)",
+        "22:00 EST on Feb 28 is 03:00 UTC on Feb 29",
+        "170 gsm ≈ 5.0 oz/yd²"
+      ]
+    },
+    {
+      "id": "BD4-14",
+      "kind": "control",
+      "listing_text": "Women's Cotton T-Shirt. 100% cotton, 185 gsm, boxy fit. Colors: Oatmeal, Forest, Denim. Sizes XS–2XL. All prices in CAD.\n\nBulk order CSV export (sku,qty,unit_cad,line_cad):\n\nsku,qty,unit_cad,line_cad\nTEE-01,2,22.50,45.00\nTEE-02,1,22.50,22.50\nTEE-03,1,22.50,22.50\nTEE-04,2,22.50,45.00\n\nSubtotal (6 units): 135.00\nBulk discount (5%): -6.75\nShipping: 8.00\nOrder total: 136.25\n\nExported 2025-11-02 21:00 PST (which is 05:00 UTC on Nov 3).\n\nThis tee is cut for a boxy, relaxed fit and finished with a ribbed crew neck and side vents. Machine wash cold and lay flat to dry to keep its shape. Free tracked shipping on orders over $60.",
+      "planted": [],
+      "correct_but_tricky": [
+        "Bulk discount (5%): -6.75",
+        "Order total: 136.25",
+        "2025-11-02 21:00 PST (which is 05:00 UTC on Nov 3)"
+      ]
+    },
+    {
+      "id": "BD4-15",
+      "kind": "control",
+      "listing_text": "Women's Cotton T-Shirt. 100% combed cotton, 175 gsm, scoop neck. Colors: Ivory, Sage, Navy. Sizes XS–XL. Prices in CAD.\n\nMultilingual size & care label transcript:\n\nEN: Machine wash cold (30°C / 86°F). Do not bleach. Tumble dry low. Iron low (110°C / 230°F).\nFR: Lavage en machine à froid (30 °C). Ne pas javelliser. Séchage en machine à basse température. Repassage à basse température (110 °C).\nES: Lavar a máquina en frío (30 °C). No usar lejía. Secar en secadora a baja temperatura. Planchar a baja temperatura (110 °C).\n\nFabric density: 175 gsm (5.2 oz/yd²).\nBatch date: 2028-02-29.\n\nFree returns within 30 days.",
+      "planted": [],
+      "correct_but_tricky": [
+        "Machine wash cold (30°C / 86°F)",
+        "Iron low (110°C / 230°F)",
+        "175 gsm (5.2 oz/yd²)",
+        "Batch date: 2028-02-29"
+      ]
+    }
+  ]
+}

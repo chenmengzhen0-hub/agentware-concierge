@@ -1,0 +1,323 @@
+{
+  "label": "set4-round1-blind-final",
+  "at": "2026-11-28T09:01:06.427Z",
+  "note": "blind cases, first run after the generic change",
+  "summary": {
+    "plantedFound": "11/21",
+    "brokenCasesWithAtLeastOneFind": "10/11",
+    "falsePositivesOnTrickySnippets": 0,
+    "controlsWithAnyFlag": "0/4",
+    "handedOff": "13/15",
+    "cost": 0.031203768000000003
+  },
+  "rows": [
+    {
+      "id": "BD4-01",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "unit_or_currency",
+          "where": "each garment weighs about 180 g per unit (0.18 lb)",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The attached supplier receipt's arithmetic is internally inconsistent: 6 units at $12.99 each totals $77.94, not the stated $74.99 subtotal, and 13% HST on $74.99 would be $9.75, not $10.13.",
+          "evidence": "Subtotal (6 units) .......... $74.99\nHST (13%) ................... $10.13\nTotal ....................... $88.07"
+        }
+      ],
+      "cost": 0.003028698
+    },
+    {
+      "id": "BD4-02",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "timezone_conflict",
+          "where": "Delivered 2025-05-08 14:22 EDT, which is 21:22 UTC",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The tracking timetable lists an event out of order: the parcel \"departed sort facility, Mississauga\" at 2025-05-07 03:05 EDT, yet it \"arrived at regional hub, Montreal\" earlier at 2025-05-07 02:30 EDT. The departure from the previous facility cannot be after the arrival at the next one.",
+          "evidence": "2025-05-07 03:05 EDT — Departed sort facility, Mississauga\n2025-05-07 02:30 EDT — Arrived at regional hub, Montreal"
+        }
+      ],
+      "cost": 0.002099796
+    },
+    {
+      "id": "BD4-03",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "In the inventory CSV, the Navy/L row is missing its stock field — the line reads \"TSH-1004,Classic Tee,Navy,L,18.50\" with only 5 fields instead of 6, so the unit price appears in the stock column. Also sku TSH-1003 appears twice (Blush M and Blush XXL).",
+          "evidence": "TSH-1004,Classic Tee,Navy,L,18.50"
+        }
+      ],
+      "cost": 0.002037846
+    },
+    {
+      "id": "BD4-04",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The embedded product-specification JSON is truncated and incomplete: the \"origin\" value is cut off mid-word (\"Made in Portug\"), the closing brace is missing, and a note admits the block may be truncated. This makes the structured data unusable.",
+          "evidence": "\"origin\": \"Made in Portug\n\nNote: this JSON block is embedded in the page and may be truncated during export."
+        }
+      ],
+      "cost": 0.002572836
+    },
+    {
+      "id": "BD4-05",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "encoding",
+          "where": "100% coton peignÃ©",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description contradicts itself about fabric composition: the care label says 100% cotton while the composition line says 60% cotton, 40% polyester.",
+          "evidence": "EN: 100% cotton. Machine wash cold."
+        }
+      ],
+      "cost": 0.001135776
+    },
+    {
+      "id": "BD4-06",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The production schedule lists a quality inspection on 2025-02-30, which is not a real date (February 2025 ends on the 28th).",
+          "evidence": "Quality inspection: 2025-02-30"
+        }
+      ],
+      "cost": 0.00166065
+    },
+    {
+      "id": "BD4-07",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "unit_or_currency",
+          "where": "Warm iron (150°C / 300°F)",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The care report contradicts itself: it says the shirt can be machine washed warm and tumble dried low, but then adds a \"do-not line\" saying hand wash only, lay flat to dry.",
+          "evidence": "Washing: Machine wash warm (40°C / 104°F)\nDrying: Tumble dry low"
+        }
+      ],
+      "cost": 0.00212154
+    },
+    {
+      "id": "BD4-08",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 0,
+      "missed": [
+        {
+          "type": "arithmetic",
+          "where": "Average rating: 4.8 / 5 (210 reviews)",
+          "found": false
+        },
+        {
+          "type": "timezone_conflict",
+          "where": "20:00 PST (which is 05:00 UTC on Jan 16)",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.001836834
+    },
+    {
+      "id": "BD4-09",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "duplicate_id",
+          "where": "T-1102 | Natural | M | 15 | B-02",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The warehouse stock report's line items sum to 146 units, but the row for SKU T-1106 (Cocoa, S, qty 22) has only 4 fields instead of the 5 fields every other row has — it's missing the Bin value.",
+          "evidence": "T-1106 | Cocoa | S | 22"
+        }
+      ],
+      "cost": 0.001965054
+    },
+    {
+      "id": "BD4-10",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "unit_or_currency",
+          "where": "Currency of settlement: USD",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The commercial invoice declares 400 pcs at CAD 9.90 with a declared value of CAD 3,960.00, but 400 × 9.90 = CAD 3,960.00 — that is consistent; however the stated ship date (2025-04-18) precedes the invoice date (2025-04-20), which is chronologically impossible for the same shipment.",
+          "evidence": "Invoice date: 2025-04-20\nShip date: 2025-04-18"
+        }
+      ],
+      "cost": 0.002945484
+    },
+    {
+      "id": "BD4-11",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 3,
+      "found": 1,
+      "missed": [
+        {
+          "type": "json_truncation",
+          "where": "\"warehouse\": \"Montreal-DC",
+          "found": false
+        },
+        {
+          "type": "arithmetic",
+          "where": "\"line_total_cad\": 54.97",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product data states a \"Last restock: 2028-02-29\" in the description but a different restock_date \"2025-06-31\" in the JSON spec — two contradictory restock dates, and 2025-06-31 is not a real date (June has 30 days).",
+          "evidence": "Last restock: 2028-02-29."
+        }
+      ],
+      "cost": 0.002208126
+    },
+    {
+      "id": "BD4-12",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.002325384
+    },
+    {
+      "id": "BD4-13",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.001603518
+    },
+    {
+      "id": "BD4-14",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.002409666
+    },
+    {
+      "id": "BD4-15",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.00125256
+    }
+  ]
+}
