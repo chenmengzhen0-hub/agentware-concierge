@@ -2,7 +2,11 @@ import type { Action } from "./actions.ts";
 import type { AdapterResult, Product } from "./adapters/types.ts";
 
 export interface PlannerFeedback { action: Action; gate: "allow" | "deny" | "stop"; reason: string; result?: AdapterResult }
-export interface Planner { next(history: PlannerFeedback[]): Promise<Action | null> }
+export interface Planner {
+  next(history: PlannerFeedback[], signal?: AbortSignal): Promise<Action | null>;
+  takeUsage?(): { promptTokens: number; cacheHitTokens: number; cacheMissTokens: number; completionTokens: number };
+  takeNotice?(): string | undefined;
+}
 
 const BUDGET = 80;
 const affordable = (p: Product) => p.variants.find((v) => v.available && v.currency === "CAD" && v.price <= BUDGET);

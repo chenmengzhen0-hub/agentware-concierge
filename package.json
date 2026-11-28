@@ -4,9 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "start": "tsx src/server.ts",
+    "tools:export": "tsx src/tools.ts",
     "demo": "tsx src/cli.ts demo",
     "test": "node --test --import tsx tests/*.test.ts",
     "test:live": "tsx src/cli.ts live-test",
+    "test:live:ds": "tsx src/cli.ts live-test-ds",
     "stop": "tsx src/cli.ts stop",
     "unlock": "tsx src/cli.ts unlock",
     "status": "tsx src/cli.ts status"
