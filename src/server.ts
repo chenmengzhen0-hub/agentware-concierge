@@ -1,5 +1,5 @@
 import { createServer, type ServerResponse } from "node:http";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MockShopAdapter } from "./adapters/mockshop.ts";
@@ -30,16 +30,64 @@ const service = new ConciergeService({
   runsRoot,
   runFactory: (request) => {
     const real = request?.mode === "real" || Boolean(request?.resume?.state?.cartRef?.shop);
-    return new Runner({
+    const runner: Runner = new Runner({
       planner: real ? (process.env.MODEL === "deepseek" ? plannerFromEnvironment(request?.task, true) : new RealDemoPlanner()) : plannerFromEnvironment(request?.task), adapter: real ? new ShopMcpRouter() : new MockShopAdapter(), runsRoot, runDir: request?.resume?.runDir,
       profile: real ? REAL_STORE_PROFILE : undefined,
       resumeAfterUnlock: Boolean(request?.resume), resumeFrom: request?.resume?.state,
-      slowMs: Number(process.env.SLOW_MS ?? 0), onState: () => void broadcast(),
+      slowMs: Number(process.env.SLOW_MS ?? 0),
+      onState: (s) => { if (s.checkoutUrl) handoffs.set(runner.runDir, s.checkoutUrl); void broadcast(); },
     });
+    return runner;
   },
 });
 
-async function snapshot() { const latest = await service.latest(); return { running: service.isRunning(), recoverable: !service.isRunning() && latest.state?.status === "running", ...latest }; }
+/**
+ * Files on disk hold the redacted handoff link. The full one lives only in this process's memory and is shown
+ * only on the console page, which is served to 127.0.0.1 alone: the person it is meant for.
+ */
+const handoffs = new Map<string, string>();
+
+interface StopReport { step?: number; reason?: string; hardline?: string; latencyMs?: number; uncertain: string[]; cart: unknown[] }
+
+function parseStopReport(text: string): StopReport {
+  const field = (label: string) => text.match(new RegExp(`^- ${label}：(.*)$`, "m"))?.[1]?.trim();
+  const number = (value?: string) => value && /^\d+$/.test(value) ? Number(value) : undefined;
+  const uncertain = field("在途且结果不确定");
+  const cart = field("当前购物车");
+  return {
+    step: number(field("停在步骤")),
+    reason: field("原因"),
+    hardline: field("硬线"),
+    latencyMs: number(field("停止延迟")?.replace(/\s*ms$/i, "")),
+    uncertain: !uncertain || uncertain === "无" ? [] : uncertain.split("、"),
+    cart: !cart || cart === "空" ? [] : (() => { try { return JSON.parse(cart); } catch { return []; } })(),
+  };
+}
+
+async function snapshot() {
+  const latest = await latestRun();
+  const stopped = latest.state?.status === "stopped" && latest.runDir;
+  const stopReport = stopped
+    ? await readFile(join(latest.runDir!, "stop-report.md"), "utf8").then(parseStopReport).catch(() => undefined)
+    : undefined;
+  const full = latest.runDir ? handoffs.get(latest.runDir) : undefined;
+  const state = full && latest.state ? { ...latest.state, checkoutUrl: full } : latest.state;
+  return { running: service.isRunning(), recoverable: !service.isRunning() && latest.state?.status === "running", ...latest, state, stopReport };
+}
+async function latestRun(): Promise<{ runDir?: string; state?: any; timeline: any[] }> {
+  const names = (await readdir(runsRoot, { withFileTypes: true }).catch(() => []))
+    .filter((entry) => entry.isDirectory() && /^\d{4}-\d{2}-\d{2}T/.test(entry.name))
+    .map((entry) => entry.name)
+    .sort();
+  const name = names.at(-1);
+  if (!name) return { timeline: [] };
+  const runDir = join(runsRoot, name);
+  const state = await readFile(join(runDir, "state.json"), "utf8").then(JSON.parse).catch(() => undefined);
+  const timeline = await readFile(join(runDir, "audit.jsonl"), "utf8")
+    .then((text) => text.trim().split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line)))
+    .catch(() => []);
+  return { runDir, state, timeline };
+}
 async function broadcast(): Promise<void> { if (!clients.size) return; const data = `data: ${JSON.stringify(await snapshot())}\n\n`; for (const client of clients) client.write(data); }
 function json(response: ServerResponse, status: number, value: unknown): void { response.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); response.end(JSON.stringify(value)); }
 
@@ -75,7 +123,7 @@ const server = createServer(async (request, response) => {
     if (request.method === "POST" && url.pathname === "/api/stop") { if (!service.isRunning()) return json(response, 409, { stopped: false, reason: "当前没有运行中的任务" }); await setStop(runsRoot); await broadcast(); return json(response, 202, { stopped: true }); }
     if (request.method === "POST" && url.pathname === "/api/unlock") {
       if (service.isRunning()) return json(response, 409, { accepted: false, reason: "当前任务尚未停稳" });
-      const latest = await service.latest(); if (!latest.state) return json(response, 404, { accepted: false, reason: "没有可恢复任务" });
+      const latest = await latestRun(); if (!latest.state) return json(response, 404, { accepted: false, reason: "没有可恢复任务" });
       if (latest.state.status === "stopped") {
         await humanUnlock(runsRoot);
         // This server resumes immediately; the marker exists only for the separate CLI resume path.
