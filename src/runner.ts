@@ -173,7 +173,7 @@ export class Runner {
           if (action.type === "search") this.state.candidates = result.data as unknown[];
           if (action.type === "inspect") {
             const product = result.data as Product;
-            this.gateState.observed[product.id] = { attributes: product.attributes, variants: product.variants, site: action.domain };
+            this.gateState.observed[product.id] = { attributes: product.attributes, variants: product.variants, title: product.title, productUrl: product.productUrl, site: action.domain };
             this.state.observed = this.gateState.observed;
           }
           if (action.type === "read_reviews") {

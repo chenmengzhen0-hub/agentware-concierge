@@ -27,7 +27,7 @@ export function handoffAllowed(url: string, hosts: string[]): boolean {
   } catch { return false; }
 }
 /** What the adapter actually returned for a product (inspect). The planner's own claims are never trusted. */
-export interface ObservedProduct { attributes: string[]; variants: Array<{ id: string; available: boolean; price: number; currency: string; title?: string }>; /** Domain of the shop it was verified on; evidence from one shop never vouches for another. */ site?: string }
+export interface ObservedProduct { attributes: string[]; variants: Array<{ id: string; available: boolean; price: number; currency: string; title?: string }>; /** Adapter-returned display name and store page; never synthesised. */ title?: string; productUrl?: string; /** Domain of the shop it was verified on; evidence from one shop never vouches for another. */ site?: string }
 
 /** Key for evidence that belongs to one product on one shop. */
 export function productKey(domain: string, productId: string): string { return `${domain}|${productId}`; }

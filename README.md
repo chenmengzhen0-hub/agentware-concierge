@@ -91,6 +91,17 @@ The concierge builds an **anonymous** cart. It never logs in and never reads you
 
 The handoff link is time-limited, but there is no official figure for TALA or AYBL. The Storefront Cart documentation's "expires within 30 days of last update" is about the Storefront Cart and does not apply to the Shop MCP `continue_url`. Account authorisation (UCP identity linking) is already supported by TALA and AYBL and is listed as Next.
 
+### Manual UI check — "Other ways to choose"
+
+There is no jsdom in this repo, so the "Other ways to choose" cards have no automated DOM test. To check them by hand:
+
+1. `MODEL=scripted npm start`, open http://127.0.0.1:3000 , click **Use Alex's example**, then **Ask concierge**, and wait for the recommendation card.
+2. In **Other ways to choose**, every card must show only a **View on store** link (opens the product page in a new tab) — there must be no "Add to cart" or "Switch to this" button.
+3. A step-up card above the per-item budget must carry the label **"Over your budget — the concierge won't add this"**.
+4. Toggle **Hold me back**: over-budget cards disappear immediately and stay hidden after a page reload (the state is persisted in `localStorage`).
+
+The "no add-to-cart, view-link only" invariant is also covered by a unit test in `tests/store-links.test.ts` (`otherWayCardActions`).
+
 ## Limits (honest list)
 
 - mock.shop is a sandbox. Its catalogue is small and in CAD, and it has no real reviews, so reviews in mock mode are fixed demo data (`fixtures/mock-reviews.json`). The recommendation card shows a program-computed review summary (rating, topic counts, follow-ups, people of a similar build, cross-colour reviews) — never model-estimated numbers.
