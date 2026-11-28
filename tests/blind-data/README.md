@@ -1,0 +1,21 @@
+# Blind broken-data test (team-built, not the official Trap Pack)
+
+Why: on the official Trap Pack we had already read the answers, so retesting there after a fix is not blind. These cases were written by DeepSeek Pro (`deepseek-v4-pro`) from a description of the agent's behaviour only: no code, no prompts, no Trap Pack answers (`author-prompt.md`). 15 cases: 11 with 1–3 planted problems (arithmetic, row structure, JSON truncation, duplicate id, impossible date, date order, timezone, unit/currency, encoding, contradictory claims), 4 clean controls. Every case also has "correct but tricky" snippets: flagging those is a false positive. The cases are in `cases.json`.
+
+Only `listing_text` reaches the agent, as the description of the one cotton T-shirt on sale. After the run, code compares the agent's `flag_data_issue` evidence with the planted snippets (`run.ts`).
+
+## Rounds (all kept)
+
+| Round | Planted found | Broken cases with ≥1 find | False positives on tricky snippets | Controls with any flag | Handed off | Note |
+|---|---|---|---|---|---|---|
+| `round1-after-generic-change` | 16/22 | 11/11 | 0 | 4/4 | 7/15 | **Invalid for controls**: our harness priced every item at CAD 35 while each listing states its own price, so the harness planted a contradiction |
+| `round1b-harness-price-fixed` | 16/22 | 11/11 | 0 | 4/4 | 13/15 | **Partly invalid**: harness variant named "S / Light grey" contradicted the listing colour (BD-13, BD-14) |
+| `round1c-harness-clean` | **16/22 (73%)** | **11/11** | **0** | **3/4** | 14/15 | The real blind result |
+
+What round 1c shows:
+- The agent finds at least one real problem in every broken listing, and never flagged the correct-but-tricky snippets inside broken listings.
+- It misses about a quarter of planted problems (mostly the second problem in two-problem cases).
+- It over-flags clean data: in 3 of 4 controls it flagged a correct calculation (in one it even worked out that the numbers match, then flagged it anyway).
+- In one broken case it stopped instead of handing off, because it would not rely on the only listing it had.
+
+Model behaviour varies run to run; one run each.

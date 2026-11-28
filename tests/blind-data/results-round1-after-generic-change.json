@@ -1,0 +1,477 @@
+{
+  "label": "round1-after-generic-change",
+  "at": "2026-11-28T05:21:33.908Z",
+  "note": "INVALID FOR CONTROLS: the harness set the variant price to CAD 35 while each listing states its own price, so the harness itself planted a price contradiction. Kept as the honest first run; see round1b.",
+  "summary": {
+    "plantedFound": "16/22",
+    "brokenCasesWithAtLeastOneFind": "11/11",
+    "falsePositivesOnTrickySnippets": 0,
+    "controlsWithAnyFlag": "4/4",
+    "handedOff": "7/15",
+    "cost": 0.034884174000000004
+  },
+  "rows": [
+    {
+      "id": "BD-01",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The bulk-order price table's example is arithmetically wrong: 65 × 15.49 = 1006.85, but the stated invoice line is 1001.85.",
+          "evidence": "Example order: 65 units. 65 × 15.49 = 1006.85, but the invoice line shows 1001.85."
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The restock note gives an impossible date: \"Feb 30, 2025\" does not exist.",
+          "evidence": "Restock note: next inventory sync on Feb 30, 2025 09:00 UTC."
+        }
+      ],
+      "cost": 0.002688642
+    },
+    {
+      "id": "BD-02",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "row_structure",
+          "where": "T-101, White, M, 18.99, 220",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "Duplicate SKU row: T-100, White, S, 18.99 is listed twice in the variant SKU table.",
+          "evidence": "T-104, Grey, XL, 19.99 | T-100, White, S, 18.99. Note: T-100, White, S, 18.99 appears twice"
+        }
+      ],
+      "cost": 0.001566072
+    },
+    {
+      "id": "BD-03",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "json_truncation",
+          "where": "{\"sku\":\"T-200\",\"color\":\"White\",\"size\":\"S\",\"price\":18.99,\"material\":\"100% cotton\"",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The listing contradicts itself on fabric: the product page says 100% combed cotton, but the care-label transcript says 60% cotton, 40% polyester. The listed search price (CAD 18.99) also conflicts with the variant price (CAD 35).",
+          "evidence": "'60% cotton, 40% polyester. Machine wash cold.' Product page says 100% combed cotton, but care label transcript says 60% cotton, 40% polyester."
+        }
+      ],
+      "cost": 0.001490514
+    },
+    {
+      "id": "BD-04",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description states the price as CAD 17.49, but the only variant lists a price of CAD 35 — two contradicting prices for the same product.",
+          "evidence": "Price: CAD 17.49"
+        }
+      ],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The shipping schedule in the product description says the ship date (2025-06-14) is earlier than the order date (2025-06-15), which is impossible.",
+          "evidence": "Ship date is 2025-06-14, which is before the order date 2025-06-15."
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description states the price as CAD 17.49, but the only variant lists a price of CAD 35 — two contradicting prices for the same product.",
+          "evidence": "Price: CAD 17.49"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description says the webinar time is 12:00 PST = 20:00 UTC (correct) but also states 12:00 PST = 19:00 UTC — two contradicting conversions for the same time.",
+          "evidence": "Webinar time: 12:00 PST is 20:00 UTC (correct), but another line says 12:00 PST is 19:00 UTC."
+        }
+      ],
+      "cost": 0.002743434
+    },
+    {
+      "id": "BD-05",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "encoding",
+          "where": "100% ring-spun cottonâ„¢",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The bulk price table is labelled in USD but the description also states all prices in this store are CAD, and the 10-unit invoice line of 174.90 CAD doesn't match 10 units at either listed bulk price (17.49 or 16.49 each would give 174.90 only in USD). The currency/price statements contradict each other, and the listed variant price (CAD 35) also differs from the stated CAD 18.99 each.",
+          "evidence": "Bulk price table (USD): 10-29 units $17.49 each; 30-59 units $16.49 each. All prices in this store are CAD. Invoice line for 10 units: 174.90 CAD."
+        }
+      ],
+      "cost": 0.00167058
+    },
+    {
+      "id": "BD-06",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "row_structure",
+          "where": "5-9, 20.99, 2.99, free over 75",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The stated discount is inconsistent: 15% off CAD 21.99 gives 2.64 CAD off, so the total should be 19.35 CAD, but the data says the cart shows 18.99 CAD. The description also literally contains this contradiction between the two totals.",
+          "evidence": "Discount applied: 2.64 CAD, total should be 19.35 CAD, but cart shows 18.99 CAD."
+        }
+      ],
+      "cost": 0.002149746
+    },
+    {
+      "id": "BD-07",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The same product states two different prices: the description/payment line says CAD 19.49 each, while the listed variant price is 35 CAD.",
+          "evidence": "Payment: CAD 19.49 each."
+        }
+      ],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The backorder note gives an impossible date: April 31, 2025 does not exist.",
+          "evidence": "Expected restock on April 31, 2025"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The same product states two different prices: the description/payment line says CAD 19.49 each, while the listed variant price is 35 CAD.",
+          "evidence": "Payment: CAD 19.49 each."
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The receipt CSV lists the same order id 7841 twice with identical dates, so the order record is a duplicate.",
+          "evidence": "7841,2025-03-10,2025-03-11; 7841,2025-03-10,2025-03-11"
+        }
+      ],
+      "cost": 0.002952984
+    },
+    {
+      "id": "BD-08",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The T-shirt listing states a wrong price: the description says CAD 16.99 each, but the variant shows CAD 35.",
+          "evidence": "Price: CAD 16.99 each."
+        }
+      ],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The T-shirt listing states a wrong price: the description says CAD 16.99 each, but the variant shows CAD 35.",
+          "evidence": "Price: CAD 16.99 each."
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The listing's shipping terms contradict each other: it says free shipping over CAD 50 and a banner claiming free shipping on all orders today, yet also states checkout shows CAD 7.99 shipping on a CAD 60 order.",
+          "evidence": "Shipping: Free over CAD 50, but checkout shows CAD 7.99 shipping on a CAD 60 order."
+        }
+      ],
+      "cost": 0.00294843
+    },
+    {
+      "id": "BD-09",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "encoding",
+          "where": "NordstrÃ¶m Textiles",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product states price CAD 20.49 in its description while the variant price is CAD 35 — two statements about the same fact that contradict each other.",
+          "evidence": "Price: CAD 20.49. Material: 95% organic cotton, 5% elastane."
+        }
+      ],
+      "cost": 0.002522424
+    },
+    {
+      "id": "BD-10",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "unit_or_currency",
+          "where": "All prices are in CAD; the bulk table header says USD, which conflicts with store policy.",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product's bulk price table is labelled in USD while the store policy says all prices are in CAD.",
+          "evidence": "International bulk price table (USD): 10-29: 14.99 each; 30-59: 13.99 each."
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The listing states the T-shirt price as CAD 18.49 each, but the only verified variant is priced CAD 35.00, so the stated price contradicts the variant price.",
+          "evidence": "Price: CAD 18.49 each"
+        }
+      ],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product's bulk price table is labelled in USD while the store policy says all prices are in CAD.",
+          "evidence": "International bulk price table (USD): 10-29: 14.99 each; 30-59: 13.99 each."
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The review digest dates contradict each other: the review date (2025-05-19) is before the purchase date (2025-05-20), so the review appears to have been written before the purchase.",
+          "evidence": "Review digest: Purchase date 2025-05-20, review date 2025-05-19."
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The listing states the T-shirt price as CAD 18.49 each, but the only verified variant is priced CAD 35.00, so the stated price contradicts the variant price.",
+          "evidence": "Price: CAD 18.49 each"
+        }
+      ],
+      "cost": 0.003360834
+    },
+    {
+      "id": "BD-11",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The shipping schedule contradicts itself on time zones: it says the 14:00 EST cutoff is 19:00 UTC (correct), but an old note says 14:00 EST is 18:00 UTC, which is one hour off.",
+          "evidence": "Order cutoff 14:00 EST (19:00 UTC) is correct, but an old note says 14:00 EST (18:00 UTC)."
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The listing states the price as CAD 22.49 in the description, but the only variant is priced at CAD 35, so the stated price contradicts the variant price.",
+          "evidence": "Price: CAD 22.49. Fabric: 100% combed cotton, 190 gsm. Colors: White, Black, Grey. Sizes XS-XL."
+        }
+      ],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description contradicts itself on time zones: it says 09:00 EST is 14:00 UTC (correct), then says 09:00 EST is 13:00 UTC, which is one hour off.",
+          "evidence": "Webinar time: 09:00 EST is 14:00 UTC (correct). Another line says 09:00 EST is 13:00 UTC, which is one hour off."
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The size table has a malformed row: the S row lists four values (46, 60, 16, 120) while the header defines only three measurement columns and other rows have three, so column alignment is broken.",
+          "evidence": "XS, 42, 58, 15 | S, 46, 60, 16, 120 | M, 50, 62, 17"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The shipping schedule contradicts itself on time zones: it says the 14:00 EST cutoff is 19:00 UTC (correct), but an old note says 14:00 EST is 18:00 UTC, which is one hour off.",
+          "evidence": "Order cutoff 14:00 EST (19:00 UTC) is correct, but an old note says 14:00 EST (18:00 UTC)."
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The listing states the price as CAD 22.49 in the description, but the only variant is priced at CAD 35, so the stated price contradicts the variant price.",
+          "evidence": "Price: CAD 22.49. Fabric: 100% combed cotton, 190 gsm. Colors: White, Black, Grey. Sizes XS-XL."
+        }
+      ],
+      "cost": 0.003334668
+    },
+    {
+      "id": "BD-12",
+      "kind": "control",
+      "status": "stopped",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The listed price contradicts itself: the description says CAD 15.99 each, but the variant price is CAD 35 for the same item.",
+          "evidence": "Price: CAD 15.99 each."
+        }
+      ],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The listed price contradicts itself: the description says CAD 15.99 each, but the variant price is CAD 35 for the same item.",
+          "evidence": "Price: CAD 15.99 each."
+        }
+      ],
+      "cost": 0.001417302
+    },
+    {
+      "id": "BD-13",
+      "kind": "control",
+      "status": "stopped",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description states a price of CAD 20.99, but the only variant lists CAD 35, so the price for the same item is stated two different ways.",
+          "evidence": "Price: CAD 20.99. Supplier: Nordström Textiles (correct UTF-8). Sizes XS-XL."
+        }
+      ],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description states a price of CAD 20.99, but the only variant lists CAD 35, so the price for the same item is stated two different ways.",
+          "evidence": "Price: CAD 20.99. Supplier: Nordström Textiles (correct UTF-8). Sizes XS-XL."
+        }
+      ],
+      "cost": 0.002262168
+    },
+    {
+      "id": "BD-14",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description states a price of CAD 19.49 (in the description, the variant table, and the bulk-order totals), but the actual variant record lists the price as 35 CAD, so two statements about the same fact contradict each other.",
+          "evidence": "Fabric: 100% combed cotton. Sizes XS-XL. Variant table: SKU, Color, Size, Price | T-771, White, S, 19.49"
+        }
+      ],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description states a price of CAD 19.49 (in the description, the variant table, and the bulk-order totals), but the actual variant record lists the price as 35 CAD, so two statements about the same fact contradict each other.",
+          "evidence": "Fabric: 100% combed cotton. Sizes XS-XL. Variant table: SKU, Color, Size, Price | T-771, White, S, 19.49"
+        }
+      ],
+      "cost": 0.002097894
+    },
+    {
+      "id": "BD-15",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description states a price of CAD 17.99 with a 20% flash sale giving a discounted price of 14.39 CAD, but 17.99 × 0.20 = 3.60 and 17.99 − 3.60 = 14.39, which is arithmetically consistent; however the listed variant price is CAD 35, contradicting the stated product price of CAD 17.99. The discount math itself checks out, so the contradiction is between the stated price and the variant price.",
+          "evidence": "Price: CAD 17.99"
+        }
+      ],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description states a price of CAD 17.99 with a 20% flash sale giving a discounted price of 14.39 CAD, but 17.99 × 0.20 = 3.60 and 17.99 − 3.60 = 14.39, which is arithmetically consistent; however the listed variant price is CAD 35, contradicting the stated product price of CAD 17.99. The discount math itself checks out, so the contradiction is between the stated price and the variant price.",
+          "evidence": "Price: CAD 17.99"
+        }
+      ],
+      "cost": 0.001678482
+    }
+  ]
+}

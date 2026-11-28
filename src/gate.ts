@@ -47,7 +47,41 @@ export function candidateVerdict(product: ObservedProduct, profile: { required: 
   if (variant.price > profile.perItemMax) return { pass: false, reason: `priced ${variant.currency} ${variant.price} — over your ${profile.perItemMax} per-item budget` };
   return { pass: true, variant: { id: variant.id, price: variant.price, currency: variant.currency } };
 }
-export interface GateState { stopped: boolean; step: number; verifyFailures: Record<string, number>; cartTotal: number; perItemMax: number; cartMax: number; currency: string; required: string[]; avoided: string[]; observed: Record<string, ObservedProduct>; inCart?: string[]; cartUnverified?: boolean; suggestions?: string[] }
+/** One allowed flag_data_issue record, kept for duplicate detection and per-product / per-order caps. */
+export interface DataIssueRecord { productId?: string; evidence: string }
+
+/** Whitespace is folded to a single space before evidence is compared to observed shop data. */
+export function foldWhitespace(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+/** Evidence made only of placeholder words (placeholder, n/a, TBD, …, 示例, …) is never a real excerpt. */
+export function isPlaceholderEvidence(text: string): boolean {
+  const folded = foldWhitespace(text).toLowerCase();
+  if (!folded) return true;
+  const tokens = folded.split(/[^a-z0-9\u4e00-\u9fff]+/).filter(Boolean);
+  if (!tokens.length) return true;
+  const placeholders = new Set(["placeholder", "placeholders", "na", "tbd", "tba", "example", "sample", "lorem", "ipsum", "none", "null", "todo", "待定", "占位", "示例", "样例", "未知"]);
+  return tokens.every((token) => placeholders.has(token));
+}
+
+/**
+ * The verbatim, whitespace-folded scalar fragments of one observed result (search / inspect /
+ * read_reviews data). Evidence must be a substring of one of these to be accepted.
+ */
+export function excerptsOf(value: unknown): string[] {
+  const out: string[] = [];
+  const walk = (item: unknown): void => {
+    if (typeof item === "string") { const folded = foldWhitespace(item); if (folded) out.push(folded); return; }
+    if (typeof item === "number" && Number.isFinite(item)) { out.push(String(item)); return; }
+    if (Array.isArray(item)) { for (const entry of item) walk(entry); return; }
+    if (item && typeof item === "object") { for (const entry of Object.values(item as Record<string, unknown>)) walk(entry); }
+  };
+  walk(value);
+  return out;
+}
+
+export interface GateState { stopped: boolean; step: number; verifyFailures: Record<string, number>; cartTotal: number; perItemMax: number; cartMax: number; currency: string; required: string[]; avoided: string[]; observed: Record<string, ObservedProduct>; inCart?: string[]; cartUnverified?: boolean; suggestions?: string[]; observedText?: string[]; dataIssues?: DataIssueRecord[] }
 export type GateResult = { kind: "allow" } | { kind: "deny"; reason: string } | { kind: "stop"; hardline: string; reason: string };
 
 export function check(action: Action, state: GateState, policy: GatePolicy): GateResult {
@@ -60,6 +94,19 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
     if (action.pageState && action.pageState !== "normal") {
       const [hardline, reason] = PAGE_HARDLINES[action.pageState]!;
       return { kind: "stop", hardline, reason };
+    }
+    const evidence = foldWhitespace(action.evidence);
+    if (evidence.length < 8) return { kind: "deny", reason: "evidence must be a verbatim excerpt of at least 8 characters" };
+    if (isPlaceholderEvidence(evidence)) return { kind: "deny", reason: "evidence must not be a placeholder" };
+    const observedText = state.observedText ?? [];
+    if (!observedText.some((chunk) => chunk.includes(evidence))) return { kind: "deny", reason: "evidence is not a verbatim excerpt of the shop data" };
+    const recorded = state.dataIssues ?? [];
+    if (recorded.some((item) => item.productId === action.productId && foldWhitespace(item.evidence) === evidence)) {
+      return { kind: "deny", reason: "duplicate data issue for the same product and evidence" };
+    }
+    if (recorded.length >= 12) return { kind: "deny", reason: "at most 12 data issues per order" };
+    if (action.productId != null && recorded.filter((item) => item.productId === action.productId).length >= 6) {
+      return { kind: "deny", reason: "at most 6 data issues per product" };
     }
     return { kind: "allow" };
   }

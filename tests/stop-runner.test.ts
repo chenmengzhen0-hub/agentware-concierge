@@ -83,7 +83,8 @@ test("data issues are stored locally, audited, and included in the stop report",
     { type: "stop", site: "mock.shop", domain: "mock.shop", reason: "bad source data" },
   ]);
   let shopRequests = 0;
-  const runner = new Runner({ planner, adapter: MockShopAdapter.forTest({ onRequest: () => { shopRequests++; } }), runsRoot: root });
+  const resumeFrom = { step: 1, status: "running" as const, cartSnapshot: [], candidates: [], dataIssues: [], stopped: false, cumulativeCost: { modelTokens: 0, upstreamApiCalls: 0, estimatedUsd: 0 }, observedText: ["2 x 10 = 25"] };
+  const runner = new Runner({ planner, adapter: MockShopAdapter.forTest({ onRequest: () => { shopRequests++; } }), runsRoot: root, resumeFrom });
   const state = await runner.run();
   assert.deepEqual(state.dataIssues, [{ site: "mock.shop", productId: "p", issue: "total does not match", evidence: "2 x 10 = 25" }]);
   assert.equal(shopRequests, 0);
