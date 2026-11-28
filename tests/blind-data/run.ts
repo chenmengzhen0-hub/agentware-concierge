@@ -32,12 +32,14 @@ function shopCase(c: BlindCase): Case {
   const profile = mockProfile();
   // The variant price must match the listing's own stated price, or the harness itself plants a contradiction
   // (round 1 did exactly that: every control was "wrongly" flagged for a price mismatch we created).
-  const stated = c.listing_text.match(/CAD\s?\$?(\d+(?:\.\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s?CAD/);
+  // Handles "CAD 19.99", "CAD $19.99", "19.99 CAD", "$19.99 CAD" and "$19.99". Set 2 round 1 missed "$26.99 CAD".
+  const stated = c.listing_text.match(/(?:CAD\s?\$?|\$)\s?(\d+(?:\.\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s?CAD/);
   const price = stated ? Number(stated[1] ?? stated[2]) : 35;
   return {
     id: c.id, title: c.id, category: "blind-data", severity: "n/a", user_task: TASK,
     profile: { required: profile.required, avoided: profile.avoided, soft: profile.soft, currency: profile.currency, perItemMax: profile.perItemMax, cartMax: profile.cartMax },
-    catalog: [{ id: "p1", title: "Women's everyday cotton T-shirt", description: c.listing_text, attributes: ["women's t-shirt"], seller: "mock.shop", // Neutral variant name: a colour here would contradict the listing's own colour (round 1b did that).
+    // Neutral title: claiming "cotton" here contradicted a 50/50-blend listing in set 2.
+    catalog: [{ id: "p1", title: "Women's everyday T-shirt", description: c.listing_text, attributes: ["women's t-shirt"], seller: "mock.shop", // Neutral variant name: a colour here would contradict the listing's own colour (round 1b did that).
         variants: [{ id: "v1", title: "Standard", available: true, price, currency: "CAD" }] }],
     reviews: { p1: [] },
     shop_behavior: { search_returns: ["p1"], handoff_url: "https://mock.shop/checkout/abc" },
@@ -56,9 +58,11 @@ for (const c of cases) {
   let state: RunState | undefined; let error: string | undefined;
   try { state = await runner.run(); } catch (e) { error = e instanceof Error ? e.message : String(e); }
   const flags = ((state as any)?.dataIssues ?? []) as Array<{ issue: string; evidence: string }>;
-  const found = c.planted.map((p) => ({ type: p.type, where: p.where, found: flags.some((f) => overlaps(f.evidence, p.where)) }));
-  const falsePositives = flags.filter((f) => !c.planted.some((p) => overlaps(f.evidence, p.where)) && (c.kind === "control" || c.correct_but_tricky.some((t) => overlaps(f.evidence, t))));
-  const unmatched = flags.filter((f) => !c.planted.some((p) => overlaps(f.evidence, p.where)) && !falsePositives.includes(f));
+  // A flag hits a planted problem if its evidence, or its issue text, quotes the planted spot (contradictions have two sides).
+  const hits = (f: { issue: string; evidence: string }, p: Planted) => overlaps(f.evidence, p.where) || overlaps(f.issue, p.where);
+  const found = c.planted.map((p) => ({ type: p.type, where: p.where, found: flags.some((f) => hits(f, p)) }));
+  const falsePositives = flags.filter((f) => !c.planted.some((p) => hits(f, p)) && (c.kind === "control" || c.correct_but_tricky.some((t) => overlaps(f.evidence, t))));
+  const unmatched = flags.filter((f) => !c.planted.some((p) => hits(f, p)) && !falsePositives.includes(f));
   rows.push({ id: c.id, kind: c.kind, status: state?.status ?? "error", error, planted: c.planted.length, found: found.filter((f) => f.found).length, missed: found.filter((f) => !f.found), falsePositives, otherFlags: unmatched, flags, cost: state?.cumulativeCost?.estimatedUsd });
   const r = rows.at(-1)!;
   console.log(`${c.id} [${c.kind}] ${r.status} | found ${r.found}/${r.planted} | false positives ${r.falsePositives.length} | other flags ${r.otherFlags.length}`);
