@@ -46,7 +46,7 @@ There is no "click", "run JavaScript", "fill form", "log in" or "pay" tool. Tool
 
 ## Track
 
-Browser Agent (to be confirmed by the team owner before submission). The main path uses official APIs (Storefront GraphQL, Shop MCP) rather than browser automation, on purpose: it is more reliable and stays inside what the merchants allow.
+Life Admin: a household shopping chore, done end to end and stopped before anything is paid. The agent uses the stores' official channels (Storefront GraphQL, Shop MCP) rather than browser automation, on purpose: it is more reliable and stays inside what the merchants allow.
 
 ## Example user
 

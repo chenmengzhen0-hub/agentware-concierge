@@ -1,6 +1,5 @@
-# Track is a draft: to be confirmed by the team owner before submission.
-track = "Browser Agent"
+track = "Life Admin"
 name = "Agentware Shopping Concierge"
-tagline = "A preference-first shopping agent that fills and verifies your cart, then stops and hands you the checkout link. It never logs in, never fills in personal details and never pays."
+tagline = "Takes a household shopping chore off your hands: searches and compares the stores you trust, fills and verifies the cart, then stops and hands you the checkout link. It never logs in, never fills in personal details and never pays."
 repo_licence = "MIT"
 default_mode = "mock.shop with MODEL=scripted (no account, no API key)"

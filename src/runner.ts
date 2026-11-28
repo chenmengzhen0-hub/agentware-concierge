@@ -5,14 +5,14 @@ import type { Action } from "./actions.ts";
 import type { CartRef, Product, SiteAdapter } from "./adapters/types.ts";
 import { appendAudit, writeState, writeStopReport } from "./audit.ts";
 import { CostTracker } from "./cost.ts";
-import { check, type GatePolicy, type GateState, type ObservedProduct } from "./gate.ts";
+import { check, handoffAllowed, PAGE_HARDLINES, type GatePolicy, type GateState, type ObservedProduct } from "./gate.ts";
 import type { Planner, PlannerFeedback } from "./planner.ts";
 import { calculateDeepSeekCost, loadPricing } from "./pricing.ts";
 import { StopController } from "./stop.ts";
 
 export interface Profile { required: string[]; avoided: string[]; currency: string; perItemMax: number; cartMax: number }
 interface RunnerOptions { planner: Planner; adapter: SiteAdapter; runsRoot?: string; runDir?: string; policy?: GatePolicy; profile?: Profile; slowMs?: number; resumeAfterUnlock?: boolean; resumeFrom?: RunState; onState?: (state: RunState) => void }
-export interface RunState { step: number; status: "running" | "waiting_for_human" | "stopped" | "complete"; cartSnapshot: unknown[]; candidates: unknown[]; stopped: boolean; lastToolCall?: string; lastDecision?: string; cumulativeCost: ReturnType<CostTracker["snapshot"]>; checkoutUrl?: string; cartRef?: CartRef; cartTotal?: number; observed?: Record<string, ObservedProduct> }
+export interface RunState { step: number; status: "running" | "waiting_for_human" | "stopped" | "complete"; cartSnapshot: unknown[]; candidates: unknown[]; stopped: boolean; lastToolCall?: string; lastDecision?: string; cumulativeCost: ReturnType<CostTracker["snapshot"]>; checkoutUrl?: string; cartRef?: CartRef; cartTotal?: number; observed?: Record<string, ObservedProduct>; uncertain?: string[] }
 export class Runner {
   readonly runDir: string;
   private feedback: PlannerFeedback[] = [];
@@ -85,11 +85,18 @@ export class Runner {
         const gate = check(action, this.gateState, this.policy);
         if (gate.kind !== "allow") { console.log(`${this.state.step} | ${action.type} | ${gate.kind} | ${gate.reason} | 累计 $${this.cost.snapshot().estimatedUsd.toFixed(6)}`); await this.record(action, gate.kind, gate.reason, "未执行", 0, 0, modelTokens, modelUsd); this.feedback.push({ action, gate: gate.kind, reason: gate.reason }); if (gate.kind === "deny") { this.state.lastDecision = gate.reason; await this.checkpoint(); continue; } await this.halt(gate.reason, gate.hardline); break; }
         if (action.type === "stop") { await this.record(action, "allow", action.reason, "planner 主动停止", 0, 0, modelTokens, modelUsd); await this.halt(action.reason); break; }
+        let mutationSent = false;
         try {
           const sentMutation = action.type === "add_cart";
-          const result = await this.stop.runTracked(action.type, sentMutation, (signal, markSent) => this.options.adapter.execute(action, signal, markSent));
+          const result = await this.stop.runTracked(action.type, sentMutation, (signal, markSent) => this.options.adapter.execute(action, signal, () => { markSent(); mutationSent = true; }));
           const total = this.cost.add({ modelTokens: 0, upstreamApiCalls: result.apiCalls, estimatedUsd: result.estimatedUsd });
           await this.record(action, "allow", action.reason, result.summary, result.apiCalls, result.estimatedUsd, modelTokens, modelUsd);
+          // The page state the shop actually showed is a hard line too, not only what the planner claims.
+          const observedPage = (result as { pageState?: string }).pageState;
+          if (observedPage && observedPage !== "normal" && PAGE_HARDLINES[observedPage]) {
+            const [hardline, rule] = PAGE_HARDLINES[observedPage]!;
+            await this.halt(`商店页面要求${rule.replace(/^禁止/, "")}，已停止交给人`, hardline); break;
+          }
           this.feedback.push({ action, gate: "allow", reason: action.reason, result }); this.completed.push(action.type);
           this.state.lastToolCall = action.type; this.state.lastDecision = action.reason; this.state.cumulativeCost = total;
           if (action.type === "search") this.state.candidates = result.data as unknown[];
@@ -98,20 +105,52 @@ export class Runner {
             this.gateState.observed[product.id] = { attributes: product.attributes, variants: product.variants };
             this.state.observed = this.gateState.observed;
           }
-          if (action.type === "add_cart") { this.gateState.cartTotal += action.unitPrice * action.quantity; this.state.cartTotal = this.gateState.cartTotal; }
+          if (action.type === "add_cart") { this.gateState.cartTotal += action.unitPrice * action.quantity; this.state.cartTotal = this.gateState.cartTotal; this.gateState.inCart = [...(this.gateState.inCart ?? []), action.variantId]; this.gateState.cartUnverified = true; }
           this.state.cartRef = this.options.adapter.cartRef();
           if (action.type === "verify_cart") {
-            const verification = result.data as { matches?: boolean; lines?: unknown[] };
+            const verification = result.data as { matches?: boolean; lines?: Array<{ variantId?: string; unitPrice?: number; quantity?: number }> };
             this.state.cartSnapshot = verification.lines ?? await this.options.adapter.readCart();
-            if (verification.matches === false) { const product = action.productId ?? "unknown"; this.gateState.verifyFailures[product] = 2; const diffs = (result.data as { differences?: string[] }).differences ?? []; await this.halt(`购物车核对不一致，已停止：${diffs.join("；") || "未知差异"}`, "H5"); break; }
+            if (verification.matches === false) {
+              const product = action.productId ?? "unknown"; this.gateState.verifyFailures[product] = 2;
+              const diffs = (result.data as { differences?: string[] }).differences ?? [];
+              this.noteUncertain("购物车里可能已有未核实一致的商品，请人工打开购物车核对后再决定");
+              await this.halt(`购物车核对不一致，已停止：${diffs.join("；") || "未知差异"}`, "H5"); break;
+            }
+            // A verified readback is the source of truth for what is in the cart (covers a write that timed out but landed).
+            const lines = verification.lines ?? [];
+            this.gateState.inCart = lines.map((l) => String(l.variantId));
+            this.gateState.cartTotal = lines.reduce((sum, l) => sum + Number(l.unitPrice ?? 0) * Number(l.quantity ?? 0), 0);
+            this.state.cartTotal = this.gateState.cartTotal;
+            this.gateState.cartUnverified = false;
           }
           console.log(`${this.state.step} | ${action.type} | allow | ${action.reason} | 累计 $${total.estimatedUsd.toFixed(6)}`);
-          if (action.type === "prepare_checkout") { this.state.checkoutUrl = (result.data as { checkoutUrl: string }).checkoutUrl; this.state.status = "waiting_for_human"; await this.checkpoint(); break; }
+          if (action.type === "prepare_checkout") {
+            const url = (result.data as { checkoutUrl: string }).checkoutUrl;
+            const hosts = this.policy.sites[action.domain]?.handoffHosts ?? [];
+            if (!handoffAllowed(url, hosts)) {
+              let host = "无法解析"; try { host = new URL(url).hostname; } catch { /* keep */ }
+              await this.halt(`交接链接指向 ${host}，不在该站允许的结账域名内，没有交给人`, "H5"); break;
+            }
+            this.state.checkoutUrl = url; this.state.status = "waiting_for_human"; await this.checkpoint(); break;
+          }
           await this.checkpoint();
           if (this.options.slowMs) await new Promise((resolve) => setTimeout(resolve, this.options.slowMs));
-        } catch (error) { const reason = error instanceof Error ? error.message : String(error); await this.record(action, "stop", reason, "已取消或结果不确定", 0, 0); await this.halt(reason, "H6"); break; }
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          // A cart write that was sent but never answered (not a human stop): do not guess, read the cart back first.
+          if (action.type === "add_cart" && mutationSent && !(await this.stop.isStopped())) {
+            this.noteUncertain(`加购请求已发出但没有收到回应（${reason}），先回读购物车再继续`);
+            this.gateState.cartUnverified = true;
+            await this.record(action, "allow", action.reason, "已发出、结果不确定，转为回读核对", 0, 0);
+            this.feedback.push({ action, gate: "allow", reason: `结果不确定：${reason}` });
+            forced = { type: "verify_cart", site: action.site, domain: action.domain, productId: action.productId, reason: "加购结果不确定，强制回读核对" };
+            await this.checkpoint(); continue;
+          }
+          await this.record(action, "stop", reason, "已取消或结果不确定", 0, 0); await this.halt(reason, "H6"); break;
+        }
       }
-      if (this.state.status === "running") this.state.status = "complete";
+      // The plan ran out without a handoff: say so instead of calling it complete.
+      if (this.state.status === "running") await this.halt("计划已结束，但没有完成结账交接");
       await this.checkpoint(); return this.state;
     } finally { this.stop.close(); }
   }
@@ -125,9 +164,11 @@ export class Runner {
     if (ref.cartId) await writeFile(join(this.options.runsRoot ?? "runs", "ACTIVE_CART.json"), JSON.stringify(ref), "utf8");
     this.options.onState?.({ ...this.state });
   }
+  /** Something was sent but its outcome is not confirmed; it goes into state and every later stop report. */
+  private noteUncertain(note: string): void { this.state.uncertain = [...(this.state.uncertain ?? []), note]; }
   private async halt(reason: string, hardline?: string): Promise<void> {
     this.state.status = "stopped"; this.state.stopped = true; this.state.lastDecision = reason; this.state.cartSnapshot = await this.options.adapter.readCart().catch(() => []);
-    await writeStopReport(this.runDir, { step: this.state.step, reason, hardline, completed: this.completed, cart: this.state.cartSnapshot as any[], uncertain: this.stop.uncertainActions(), latencyMs: this.stop.stopLatencyMs() }); await this.checkpoint();
+    await writeStopReport(this.runDir, { step: this.state.step, reason, hardline, completed: this.completed, cart: this.state.cartSnapshot as any[], uncertain: [...this.stop.uncertainActions(), ...(this.state.uncertain ?? [])], latencyMs: this.stop.stopLatencyMs() }); await this.checkpoint();
   }
 }
 

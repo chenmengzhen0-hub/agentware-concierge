@@ -11,6 +11,7 @@ import { ConciergeService } from "./service.ts";
 import { humanUnlock, setStop } from "./stop.ts";
 import { ShopMcpRouter } from "./adapters/shopmcp.ts";
 import { RealDemoPlanner } from "./real-planner.ts";
+import { mockProfile, REAL_STORE_PROFILE } from "./profiles.ts";
 
 const root = process.cwd();
 const runsRoot = join(root, "runs");
@@ -22,7 +23,7 @@ function plannerFromEnvironment(task?: string, realMode = false): Planner {
   if (model !== "deepseek") throw new Error(`MODEL 只支持 deepseek 或 scripted，收到 ${model}`);
   const apiKey = process.env.DEEPSEEK_API_KEY;
   if (!apiKey) throw new Error("MODEL=deepseek 需要环境变量 DEEPSEEK_API_KEY");
-  return new DeepSeekPlanner({ apiKey, taskContext: task, realMode });
+  return new DeepSeekPlanner({ apiKey, taskContext: task, realMode, profile: realMode ? REAL_STORE_PROFILE : mockProfile() });
 }
 
 const service = new ConciergeService({
@@ -31,7 +32,7 @@ const service = new ConciergeService({
     const real = request?.mode === "real" || Boolean(request?.resume?.state?.cartRef?.shop);
     return new Runner({
       planner: real ? (process.env.MODEL === "deepseek" ? plannerFromEnvironment(request?.task, true) : new RealDemoPlanner()) : plannerFromEnvironment(request?.task), adapter: real ? new ShopMcpRouter() : new MockShopAdapter(), runsRoot, runDir: request?.resume?.runDir,
-      profile: real ? { required: ["legging", "high-rise", "squat-proof"], avoided: ["final sale"], currency: "GBP", perItemMax: 45, cartMax: 100 } : undefined,
+      profile: real ? REAL_STORE_PROFILE : undefined,
       resumeAfterUnlock: Boolean(request?.resume), resumeFrom: request?.resume?.state,
       slowMs: Number(process.env.SLOW_MS ?? 0), onState: () => void broadcast(),
     });

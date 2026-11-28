@@ -2,20 +2,60 @@
   "mock.shop": {
     "adapter": "mockshop",
     "channelLabel": "模拟店",
-    "allowedActions": ["search", "inspect", "read_reviews", "compare", "add_cart", "verify_cart", "prepare_checkout", "stop"]
+    "allowedActions": [
+      "search",
+      "inspect",
+      "read_reviews",
+      "compare",
+      "add_cart",
+      "verify_cart",
+      "prepare_checkout",
+      "stop"
+    ],
+    "handoffHosts": [
+      "mock.shop"
+    ]
   },
   "wearetala.myshopify.com": {
     "adapter": "shop-mcp",
     "site": "TALA",
     "currency": "GBP",
     "channelLabel": "官方接口",
-    "allowedActions": ["search", "inspect", "read_reviews", "compare", "add_cart", "verify_cart", "prepare_checkout", "stop"]
+    "allowedActions": [
+      "search",
+      "inspect",
+      "read_reviews",
+      "compare",
+      "add_cart",
+      "verify_cart",
+      "prepare_checkout",
+      "stop"
+    ],
+    "handoffHosts": [
+      "shop.app",
+      "wearetala.myshopify.com",
+      "wearetala.com"
+    ]
   },
   "abulfit.myshopify.com": {
     "adapter": "shop-mcp",
     "site": "AYBL",
     "currency": "GBP",
     "channelLabel": "官方接口",
-    "allowedActions": ["search", "inspect", "read_reviews", "compare", "add_cart", "verify_cart", "prepare_checkout", "stop"]
+    "allowedActions": [
+      "search",
+      "inspect",
+      "read_reviews",
+      "compare",
+      "add_cart",
+      "verify_cart",
+      "prepare_checkout",
+      "stop"
+    ],
+    "handoffHosts": [
+      "shop.app",
+      "abulfit.myshopify.com",
+      "aybl.com"
+    ]
   }
 }

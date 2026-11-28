@@ -1,6 +1,6 @@
 # Agentware Shopping Concierge
 
-A preference-first shopping agent that does the boring part of online shopping (search, compare, read the evidence, fill the cart, check the cart) and then **stops and hands the checkout link to a person**. It never logs in, never fills in personal details and never pays.
+A Life Admin agent for one household chore: buying the things you need. It does the boring part (search the stores you trust, compare, read the evidence, fill the cart, check the cart) and then **stops and hands the checkout link to you**. It never logs in, never fills in personal details and never pays.
 
 Every action the model proposes goes through a server-side Gate before it touches a shop. The Gate checks the allowlist, the hard lines, the budget and your preferences against what the shop actually returned, not what the model claims. A red emergency-stop button cancels in-flight requests within about 100 ms.
 
