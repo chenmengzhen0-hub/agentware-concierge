@@ -242,7 +242,27 @@ function renderCart(data) {
 
 function renderIssues(data) {
   const issues = data.state?.dataIssues || [], card = $("data-issues"); card.hidden = !issues.length;
-  if (issues.length) { const list = node("div", "issue-list"); issues.forEach((issue) => list.append(node("p", "", `I don't trust this listing: ${issue.issue}. ${issue.evidence}`))); card.replaceChildren(node("h2", "", "Data issue"), list); }
+  if (!issues.length) return;
+  const products = new Map((data.state?.candidates || []).map((product) => [product.id, product]));
+  const groups = new Map();
+  for (const issue of issues) {
+    const key = issue.productId || "\u0000";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(issue);
+  }
+  const wrap = node("div");
+  for (const [key, list] of groups) {
+    const product = key === "\u0000" ? null : (products.get(key) || {});
+    const group = node("div", "issue-group");
+    group.append(node("h3", "", product ? (product.title || key) : "Store-level"));
+    for (const issue of list) {
+      const item = node("div", "issue-item");
+      item.append(node("p", "issue-problem", issue.issue), node("p", "quote", `“${issue.evidence}”`));
+      group.append(item);
+    }
+    wrap.append(group);
+  }
+  card.replaceChildren(node("h2", "", "Data issues"), wrap);
 }
 function renderStop(data) {
   const card = $("stop-card"), report = data.stopReport; card.hidden = data.state?.status !== "stopped";

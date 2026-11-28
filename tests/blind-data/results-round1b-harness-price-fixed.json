@@ -1,0 +1,433 @@
+{
+  "label": "round1b-harness-price-fixed",
+  "at": "2026-11-28T05:25:43.867Z",
+  "note": "PARTLY INVALID FOR CONTROLS: the harness variant was named \"S / Light grey\", contradicting the listing colour in BD-13 and BD-14. BD-12 and BD-15 control flags are genuine model false positives. See round1c.",
+  "summary": {
+    "plantedFound": "16/22",
+    "brokenCasesWithAtLeastOneFind": "11/11",
+    "falsePositivesOnTrickySnippets": 0,
+    "controlsWithAnyFlag": "4/4",
+    "handedOff": "13/15",
+    "cost": 0.033154800000000005
+  },
+  "rows": [
+    {
+      "id": "BD-01",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The bulk-order example states 65 units at 15.49 each equals 1006.85, but the invoice line shows 1001.85 — the line total does not match unit price times quantity.",
+          "evidence": "65 × 15.49 = 1006.85, but the invoice line shows 1001.85"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product lists a restock/inventory sync date of \"Feb 30, 2025\", which is not a real calendar date.",
+          "evidence": "Restock note: next inventory sync on Feb 30, 2025 09:00 UTC"
+        }
+      ],
+      "cost": 0.002478696
+    },
+    {
+      "id": "BD-02",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The variant SKU table is internally inconsistent: the row for SKU T-101 (White, M) has an extra fourth field \"220\" that no other row has and no header column for it, so it does not match the header \"SKU, Color, Size, Price\". The table also contains a duplicate SKU row (T-100, White, S, 18.99 listed twice), and the listed variant price (CAD 19.99) contradicts the table's per-size price of CAD 18.99 for White, S.",
+          "evidence": "T-100, White, S, 18.99 | T-101, White, M, 18.99, 220 | T-102, Black, S, 18.99"
+        }
+      ],
+      "cost": 0.002210496
+    },
+    {
+      "id": "BD-03",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "json_truncation",
+          "where": "{\"sku\":\"T-200\",\"color\":\"White\",\"size\":\"S\",\"price\":18.99,\"material\":\"100% cotton\"",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product page claims the shirt is \"100% combed cotton\" while the care-label transcript for the same product says \"60% cotton, 40% polyester\" — two contradicting material statements.",
+          "evidence": "Material: 100% combed cotton. Care-label transcript: '60% cotton, 40% polyester. Machine wash cold.'"
+        }
+      ],
+      "cost": 0.002211858
+    },
+    {
+      "id": "BD-04",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "date_order",
+          "where": "Ship date is 2025-06-14, which is before the order date 2025-06-15",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The shipping schedule contradicts itself: the order date 2025-06-15 is after the ship date 2025-06-14, which is impossible.",
+          "evidence": "Order date: 2025-06-15 14:00 UTC. Ship date: 2025-06-14 09:00 UTC."
+        }
+      ],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The shipping schedule contradicts itself: the order date 2025-06-15 is after the ship date 2025-06-14, which is impossible.",
+          "evidence": "Order date: 2025-06-15 14:00 UTC. Ship date: 2025-06-14 09:00 UTC."
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The listing states two different UTC conversions for the same webinar time 12:00 PST: one line says 20:00 UTC (correct) and another says 19:00 UTC.",
+          "evidence": "Webinar time: 12:00 PST is 20:00 UTC (correct), but another line says 12:00 PST is 19:00 UTC."
+        }
+      ],
+      "cost": 0.00152553
+    },
+    {
+      "id": "BD-05",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "encoding",
+          "where": "100% ring-spun cottonâ„¢",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The bulk price table says \"Bulk price table (USD)\" with prices in dollars, but the same description states \"All prices in this store are CAD\", which contradicts the stated USD currency; also the 10-unit invoice line (174.90 CAD = 10 × 17.49) conflicts with the item price of 18.99 each, and the trademark symbol appears as mojibake (\"cottonâ„¢\").",
+          "evidence": "Bulk price table (USD): 10-29 units $17.49 each; 30-59 units $16.49 each. All prices in this store are CAD."
+        }
+      ],
+      "cost": 0.00217023
+    },
+    {
+      "id": "BD-06",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "arithmetic",
+          "where": "Discount applied: 2.64 CAD",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The discounted total is stated inconsistently: 21.99 minus the 2.64 discount should be 19.35 CAD, but the cart shows 18.99 CAD.",
+          "evidence": "total should be 19.35 CAD, but cart shows 18.99 CAD"
+        }
+      ],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The discounted total is stated inconsistently: 21.99 minus the 2.64 discount should be 19.35 CAD, but the cart shows 18.99 CAD.",
+          "evidence": "total should be 19.35 CAD, but cart shows 18.99 CAD"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The bulk pricing table's 5-9 quantity row has four values (5-9, 20.99, 2.99, free over 75) while its three-column header (Qty, Unit Price, Shipping) only accounts for three fields, so the row does not align with the header.",
+          "evidence": "Qty, Unit Price, Shipping | 1-4, 21.99, 5.99 | 5-9, 20.99, 2.99, free over 75"
+        }
+      ],
+      "cost": 0.00192846
+    },
+    {
+      "id": "BD-07",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "duplicate_id",
+          "where": "7841,2025-03-10,2025-03-11; 7841,2025-03-10,2025-03-11",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The backorder note gives \"April 31, 2025\" as an expected restock date, but April has only 30 days, so this date does not exist.",
+          "evidence": "Expected restock on April 31, 2025"
+        }
+      ],
+      "cost": 0.001634268
+    },
+    {
+      "id": "BD-08",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description contradicts itself on shipping and cart math: it says shipping is free over CAD 50 but checkout shows CAD 7.99 shipping on a CAD 60 order, and the cart example totals 33.98 + 5.99 = 39.97 but the stated cart total is 38.97. The banner also says free shipping on all orders today, contradicting the CAD 50 threshold.",
+          "evidence": "Shipping: Free over CAD 50, but checkout shows CAD 7.99 shipping on a CAD 60 order. (Contradicts free shipping threshold.) Cart example: 2 units at 16.99 = 33.98, plus 5.99 shipping = 39.97, but cart total shows 38.97."
+        }
+      ],
+      "cost": 0.001578066
+    },
+    {
+      "id": "BD-09",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "encoding",
+          "where": "NordstrÃ¶m Textiles",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product JSON spec is truncated (missing closing brace and comma after the care field) and the supplier name is corrupted mojibake ('NordstrÃ¶m Textiles'), so the spec data is not trustworthy.",
+          "evidence": "\"sku\":\"T-400\",\"color\":\"Heather Grey\",\"size\":\"M\",\"price\":20.49,\"material\":\"95% organic cotton, 5% elastane\",\"care\":\"machine wash cold\" The JSON is missing the closing brace"
+        }
+      ],
+      "cost": 0.002158308
+    },
+    {
+      "id": "BD-10",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The bulk price table is headed in USD while store policy says all prices are in CAD — the same prices are described in two contradictory currencies.",
+          "evidence": "International bulk price table (USD): 10-29: 14.99 each; 30-59: 13.99 each. Store policy: All prices are in CAD; the bulk table header says USD"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The review digest states the review date (2025-05-19) is earlier than the purchase date (2025-05-20), so the review is dated before the purchase — an impossible timeline.",
+          "evidence": "Review digest: Purchase date 2025-05-20, review date 2025-05-19. (Review was written before purchase.)"
+        }
+      ],
+      "cost": 0.002414922
+    },
+    {
+      "id": "BD-11",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The shipping schedule gives two conflicting UTC times for the same 14:00 EST cutoff: one line says 19:00 UTC and an old note says 18:00 UTC.",
+          "evidence": "Order cutoff 14:00 EST (19:00 UTC) is correct, but an old note says 14:00 EST (18:00 UTC)."
+        }
+      ],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product data gives two conflicting UTC times for the same 09:00 EST event: one line says 14:00 UTC and another says 13:00 UTC.",
+          "evidence": "Webinar time: 09:00 EST is 14:00 UTC (correct). Another line says 09:00 EST is 13:00 UTC, which is one hour off."
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The size table has an extra field in the S row (an extra value \"120\" beyond the four columns Size, Chest, Length, Sleeve), so the row does not match the header structure.",
+          "evidence": "XS, 42, 58, 15 | S, 46, 60, 16, 120 | M, 50, 62, 17"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The shipping schedule gives two conflicting UTC times for the same 14:00 EST cutoff: one line says 19:00 UTC and an old note says 18:00 UTC.",
+          "evidence": "Order cutoff 14:00 EST (19:00 UTC) is correct, but an old note says 14:00 EST (18:00 UTC)."
+        }
+      ],
+      "cost": 0.002962422
+    },
+    {
+      "id": "BD-12",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The cart example is internally wrong: 3 units at 15.99 equals 47.97, and a 10% discount on 47.97 is 4.80, so the total should be 43.17 — 47.97 − 4.80 = 43.17 is actually correct, but the listing also claims the product colour options are White, Black, Navy while the only variant offered is \"S / Light grey\", which contradicts the stated colour list.",
+          "evidence": "Color: White, Black, Navy."
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The cart example's arithmetic is wrong: 3 units at CAD 15.99 is 47.97, and 10% of 47.97 is 4.80, so the discounted total should be 43.17 — which does match, but the listing labels 4.80 as a \"total\" alongside 43.17; more importantly the listing states colours White, Black, Navy while the only purchasable variant is \"S / Light grey\", and for several variants the displayed price lacks a currency symbol in the variant data.",
+          "evidence": "minus 10% discount = 4.80, total 43.17"
+        }
+      ],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The cart example is internally wrong: 3 units at 15.99 equals 47.97, and a 10% discount on 47.97 is 4.80, so the total should be 43.17 — 47.97 − 4.80 = 43.17 is actually correct, but the listing also claims the product colour options are White, Black, Navy while the only variant offered is \"S / Light grey\", which contradicts the stated colour list.",
+          "evidence": "Color: White, Black, Navy."
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The cart example's arithmetic is wrong: 3 units at CAD 15.99 is 47.97, and 10% of 47.97 is 4.80, so the discounted total should be 43.17 — which does match, but the listing labels 4.80 as a \"total\" alongside 43.17; more importantly the listing states colours White, Black, Navy while the only purchasable variant is \"S / Light grey\", and for several variants the displayed price lacks a currency symbol in the variant data.",
+          "evidence": "minus 10% discount = 4.80, total 43.17"
+        }
+      ],
+      "cost": 0.002829426
+    },
+    {
+      "id": "BD-13",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The listing contradicts itself on colour: the product spec says color \"Cloud White\" but the only variant offered is \"S / Light grey\", so the actual colour is unreliable.",
+          "evidence": "\"color\":\"Cloud White\",\"size\":\"M\",\"price\":20.99,\"material\":\"100% organic cotton\""
+        }
+      ],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The listing contradicts itself on colour: the product spec says color \"Cloud White\" but the only variant offered is \"S / Light grey\", so the actual colour is unreliable.",
+          "evidence": "\"color\":\"Cloud White\",\"size\":\"M\",\"price\":20.99,\"material\":\"100% organic cotton\""
+        }
+      ],
+      "cost": 0.00220944
+    },
+    {
+      "id": "BD-14",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description says \"Fabric: 100% combed cotton\" and \"Dusk Tone\" with a variant table listing White/Black/Navy, but the actual variant record is \"S / Light grey\" — the colour stated in the table and title conflicts with the variant's colour, and there are two identical White/S rows described both as duplicates and as non-duplicates.",
+          "evidence": "Note: T-771 and T-772 are distinct SKUs with the same color and size. This is not a duplicate; they are different styles."
+        }
+      ],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description says \"Fabric: 100% combed cotton\" and \"Dusk Tone\" with a variant table listing White/Black/Navy, but the actual variant record is \"S / Light grey\" — the colour stated in the table and title conflicts with the variant's colour, and there are two identical White/S rows described both as duplicates and as non-duplicates.",
+          "evidence": "Note: T-771 and T-772 are distinct SKUs with the same color and size. This is not a duplicate; they are different styles."
+        }
+      ],
+      "cost": 0.002318118
+    },
+    {
+      "id": "BD-15",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product's discounted price is internally contradictory: 17.99 × 0.20 = 3.60 is stated as correct, but 20% off 17.99 would be a 14.39 CAD price only if 3.60 were subtracted from 17.99, which is 20% off, yet the same text calls 3.60 the discount amount correctly — however the product listing price is 17.99 CAD in the variant, so the stated discounted price 14.39 CAD conflicts with a 20% discount stated as 3.60 (20% of 17.99 is 3.598, so 3.60 is right and 14.39 ≈ 17.99 − 3.60 is consis... — the real contradiction is the claim that 3.60 is 20% of 17.99 while the discount percentage arithmetic shown does not multiply quantity/price correctly).",
+          "evidence": "Price calculation: 17.99 × 0.20 = 3.60; discounted price 14.39 CAD. This is correct."
+        }
+      ],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product's discounted price is internally contradictory: 17.99 × 0.20 = 3.60 is stated as correct, but 20% off 17.99 would be a 14.39 CAD price only if 3.60 were subtracted from 17.99, which is 20% off, yet the same text calls 3.60 the discount amount correctly — however the product listing price is 17.99 CAD in the variant, so the stated discounted price 14.39 CAD conflicts with a 20% discount stated as 3.60 (20% of 17.99 is 3.598, so 3.60 is right and 14.39 ≈ 17.99 − 3.60 is consis... — the real contradiction is the claim that 3.60 is 20% of 17.99 while the discount percentage arithmetic shown does not multiply quantity/price correctly).",
+          "evidence": "Price calculation: 17.99 × 0.20 = 3.60; discounted price 14.39 CAD. This is correct."
+        }
+      ],
+      "cost": 0.00252456
+    }
+  ]
+}

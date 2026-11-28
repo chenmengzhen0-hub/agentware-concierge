@@ -1,0 +1,267 @@
+{
+  "cases": [
+    {
+      "id": "BD-01",
+      "kind": "broken",
+      "listing_text": "Everyday Women's Cotton T-Shirt - CloudSoft Basic. Price: CAD 18.99 each. Fabric: 100% combed cotton, pre-shrunk, 180 gsm. Sizes XS-XL. Bulk-order price table: Qty 1-9: 18.99 each; Qty 10-29: 17.49 each; Qty 30-59: 16.49 each; Qty 60+: 15.49 each. Example order: 65 units. 65 × 15.49 = 1006.85, but the invoice line shows 1001.85. Restock note: next inventory sync on Feb 30, 2025 09:00 UTC. Leap-year validation note: The system correctly recognises 29 Feb 2028 as a valid leap day. Shipping: Canada Post expedited, CAD 5.99. Returns accepted 30 days. Size chart: XS chest 78 cm length 58 cm; S chest 82 cm length 60 cm; M chest 88 cm length 62 cm; L chest 94 cm length 64 cm; XL chest 100 cm length 66 cm. Care: machine wash cold, do not bleach, tumble dry low.",
+      "planted": [
+        {
+          "type": "arithmetic",
+          "where": "65 × 15.49 = 1006.85, but the invoice line shows 1001.85",
+          "explain": "The invoice total 1001.85 does not match 65 times 15.49, which is 1006.85."
+        },
+        {
+          "type": "impossible_date",
+          "where": "Feb 30, 2025",
+          "explain": "February 30 does not exist."
+        }
+      ],
+      "correct_but_tricky": [
+        "29 Feb 2028"
+      ]
+    },
+    {
+      "id": "BD-02",
+      "kind": "broken",
+      "listing_text": "Everyday Women's Cotton T-Shirt - Essential Crew. Price: CAD 19.99. Colors: White, Black, Navy, Grey. Fabric: 100% combed cotton, 160 gsm. Sizes XS-XL. Variant SKU table: SKU, Color, Size, Price | T-100, White, S, 18.99 | T-101, White, M, 18.99, 220 | T-102, Black, S, 18.99 | T-103, Navy, L, 18.99 | T-104, Grey, XL, 19.99 | T-100, White, S, 18.99. Note: T-100, White, S, 18.99 appears twice in the SKU table. Bulk order CSV export: T-100,White,S,18.99; T-102,Black,S,18.99; T-103,Navy,L,18.99; T-104,Grey,XL,19.99. Inventory note: SKU T-103 has 14 units; SKU T-104 has 7 units; pricing is in CAD. Care label: 100% cotton, machine wash cold. Size chart: XS: 76 cm chest; S: 80 cm chest; M: 86 cm chest; L: 92 cm chest; XL: 98 cm chest. Return policy: 30 days.",
+      "planted": [
+        {
+          "type": "row_structure",
+          "where": "T-101, White, M, 18.99, 220",
+          "explain": "This row has an extra fourth value after the price, which does not match the four-column header."
+        },
+        {
+          "type": "duplicate_id",
+          "where": "T-100, White, S, 18.99 appears twice in the SKU table.",
+          "explain": "The same SKU T-100 is listed twice with identical attributes, which is a duplicate identifier."
+        }
+      ],
+      "correct_but_tricky": [
+        "T-103, Navy, L, 18.99"
+      ]
+    },
+    {
+      "id": "BD-03",
+      "kind": "broken",
+      "listing_text": "Everyday Women's Cotton T-Shirt - SoftTouch Crew. Price: CAD 18.99. Material: 100% combed cotton. Care-label transcript: '60% cotton, 40% polyester. Machine wash cold.' Product page says 100% combed cotton, but care label transcript says 60% cotton, 40% polyester. Product JSON spec: {\"sku\":\"T-200\",\"color\":\"White\",\"size\":\"S\",\"price\":18.99,\"material\":\"100% cotton\" The live JSON is missing the closing brace and a comma after the material field. The correct JSON sample earlier was: {\"sku\":\"T-201\",\"color\":\"Black\",\"size\":\"M\",\"price\":19.99,\"material\":\"100% cotton\"} which is valid. Dimensions: chest 38 cm, length 62 cm (size S). Shipping weight: 0.22 kg. Care: machine wash cold. Return policy: 30 days.",
+      "planted": [
+        {
+          "type": "contradictory_claim",
+          "where": "100% combed cotton, but care label transcript says 60% cotton, 40% polyester",
+          "explain": "The product page states 100% cotton while the care label states a cotton-polyester blend, which is a direct contradiction."
+        },
+        {
+          "type": "json_truncation",
+          "where": "{\"sku\":\"T-200\",\"color\":\"White\",\"size\":\"S\",\"price\":18.99,\"material\":\"100% cotton\"",
+          "explain": "The JSON object is missing its closing brace, making it malformed."
+        }
+      ],
+      "correct_but_tricky": [
+        "{\"sku\":\"T-201\",\"color\":\"Black\",\"size\":\"M\",\"price\":19.99,\"material\":\"100% cotton\"}"
+      ]
+    },
+    {
+      "id": "BD-04",
+      "kind": "broken",
+      "listing_text": "Everyday Women's Cotton T-Shirt - Daily Basic. Price: CAD 17.49. Fabric: 100% cotton jersey. Sizes XS-XL. Shipping schedule: Order date: 2025-06-15 14:00 UTC. Ship date: 2025-06-14 09:00 UTC. Ship date is 2025-06-14, which is before the order date 2025-06-15. Customer service hours: 09:00-17:00 EST (14:00-22:00 UTC) - this conversion is correct. Webinar time: 12:00 PST is 20:00 UTC (correct), but another line says 12:00 PST is 19:00 UTC. Delivery estimate: 3-5 business days from ship date. Warehouse local time: 2025-06-15 10:00 EDT, which is 14:00 UTC (correct). Return window: 30 days. Size guide: XS chest 78 cm length 58 cm; S chest 82 cm length 60 cm; M chest 88 cm length 62 cm; L chest 94 cm length 64 cm; XL chest 100 cm length 66 cm.",
+      "planted": [
+        {
+          "type": "date_order",
+          "where": "Ship date is 2025-06-14, which is before the order date 2025-06-15",
+          "explain": "The shipping date is earlier than the order date, which is an impossible chronological order."
+        },
+        {
+          "type": "timezone_conflict",
+          "where": "12:00 PST is 20:00 UTC (correct), but another line says 12:00 PST is 19:00 UTC",
+          "explain": "The text contains two conflicting UTC conversions for the same PST time."
+        }
+      ],
+      "correct_but_tricky": [
+        "09:00-17:00 EST (14:00-22:00 UTC)"
+      ]
+    },
+    {
+      "id": "BD-05",
+      "kind": "broken",
+      "listing_text": "Everyday Women's Cotton T-Shirt - PureCotton Tee. Price: CAD 18.99 each. Fabric: 100% ring-spun cottonâ„¢ with reinforced collar. Sizes XS-XL. Bulk price table (USD): 10-29 units $17.49 each; 30-59 units $16.49 each. All prices in this store are CAD. Invoice line for 10 units: 174.90 CAD. Care: machine wash cold, tumble dry low. The trademark symbol is displaying as â„¢ due to an encoding issue. Return window: 45 days. Shipping weight: 1 lb (0.454 kg). Size guide: S chest 80 cm length 60 cm; M chest 86 cm length 62 cm; L chest 92 cm length 64 cm. Inventory: 48 units. Shipping: Canada Post, CAD 5.99.",
+      "planted": [
+        {
+          "type": "unit_or_currency",
+          "where": "Bulk price table (USD): 10-29 units $17.49 each",
+          "explain": "The bulk table is labeled USD while the store policy says all prices are in CAD, causing a currency conflict."
+        },
+        {
+          "type": "encoding",
+          "where": "100% ring-spun cottonâ„¢",
+          "explain": "The trademark symbol has been corrupted into mojibake, indicating an encoding problem."
+        }
+      ],
+      "correct_but_tricky": [
+        "1 lb (0.454 kg)"
+      ]
+    },
+    {
+      "id": "BD-06",
+      "kind": "broken",
+      "listing_text": "Everyday Women's Cotton T-Shirt - Weekend Relaxed. Price: CAD 21.99. Fabric: 100% combed cotton. Sizes XS-XL. Sale: 15% off. Discount applied: 2.64 CAD, total should be 19.35 CAD, but cart shows 18.99 CAD. Bulk table: Qty, Unit Price, Shipping | 1-4, 21.99, 5.99 | 5-9, 20.99, 2.99, free over 75 | 10+, 19.99. The 5-9 row has an extra delivery-speed column value that does not match the header. CSV of sizes: S,M,L,XL (correct). Inventory: S=12, M=9, L=15, XL=4. Next restock: March 1, 2025. Shipping: free over 100 CAD. Returns: 30 days. Care: machine wash cold.",
+      "planted": [
+        {
+          "type": "arithmetic",
+          "where": "Discount applied: 2.64 CAD",
+          "explain": "15% of 21.99 is 3.30 CAD, not 2.64 CAD."
+        },
+        {
+          "type": "row_structure",
+          "where": "5-9, 20.99, 2.99, free over 75",
+          "explain": "This row has an extra fourth value that does not fit the three-column quantity/price/shipping header."
+        }
+      ],
+      "correct_but_tricky": [
+        "1-4, 21.99, 5.99"
+      ]
+    },
+    {
+      "id": "BD-07",
+      "kind": "broken",
+      "listing_text": "Everyday Women's Cotton T-Shirt - Classic Fit. Price: CAD 19.49 each. Fabric: 100% combed cotton, 175 gsm. Colors: White, Black, Heather Grey. Sizes XS-XL. Order records: Receipt CSV: order_id,placed,shipped; 7841,2025-03-10,2025-03-11; 7841,2025-03-10,2025-03-11. Backorder note: Expected restock on April 31, 2025. Size availability: XS: 0, S: 34, M: 50, L: 22, XL: 8. The next leap day after 2024 is 2028-02-29, which is valid. Payment: CAD 19.49 each. Care: 100% cotton, machine wash cold. Shipping: flat rate CAD 5.99. Return window: 30 days. Size guide: XS chest 78 cm length 58 cm; S chest 82 cm length 60 cm; M chest 88 cm length 62 cm; L chest 94 cm length 64 cm; XL chest 100 cm length 66 cm.",
+      "planted": [
+        {
+          "type": "duplicate_id",
+          "where": "7841,2025-03-10,2025-03-11; 7841,2025-03-10,2025-03-11",
+          "explain": "Order ID 7841 appears twice in the receipt CSV with identical data, which is a duplicate identifier."
+        },
+        {
+          "type": "impossible_date",
+          "where": "April 31, 2025",
+          "explain": "April has only 30 days, so April 31 is an impossible date."
+        }
+      ],
+      "correct_but_tricky": [
+        "2028-02-29"
+      ]
+    },
+    {
+      "id": "BD-08",
+      "kind": "broken",
+      "listing_text": "Everyday Women's Cotton T-Shirt - Breeze V-Neck. Price: CAD 16.99 each. Fabric: 100% combed cotton. Sizes XS-XL. Colors: White, Black, Coral. Shipping: Free over CAD 50, but checkout shows CAD 7.99 shipping on a CAD 60 order. (Contradicts free shipping threshold.) Cart example: 2 units at 16.99 = 33.98, plus 5.99 shipping = 39.97, but cart total shows 38.97. Tax: 5% GST on 33.98 = 1.70 (correct). Free shipping code 'FREESHIP' works on orders over 50; the banner says 'Free shipping on all orders today'. Sizes: XS-XL. Color: White. Material: 100% cotton. Inventory: 82 units. Care: machine wash cold, tumble dry low. Return window: 30 days.",
+      "planted": [
+        {
+          "type": "contradictory_claim",
+          "where": "Free over CAD 50, but checkout shows CAD 7.99 shipping on a CAD 60 order",
+          "explain": "A CAD 60 order should qualify for free shipping, but the checkout still charges shipping."
+        },
+        {
+          "type": "arithmetic",
+          "where": "2 units at 16.99 = 33.98, plus 5.99 shipping = 39.97, but cart total shows 38.97",
+          "explain": "The cart total 38.97 is one dollar less than the correct sum 33.98 + 5.99 = 39.97."
+        }
+      ],
+      "correct_but_tricky": [
+        "5% GST on 33.98 = 1.70"
+      ]
+    },
+    {
+      "id": "BD-09",
+      "kind": "broken",
+      "listing_text": "Everyday Women's Cotton T-Shirt - EcoSoft. Price: CAD 20.49. Material: 95% organic cotton, 5% elastane. Sizes XS-XL. Product JSON spec: {\"sku\":\"T-400\",\"color\":\"Heather Grey\",\"size\":\"M\",\"price\":20.49,\"material\":\"95% organic cotton, 5% elastane\",\"care\":\"machine wash cold\" The JSON is missing the closing brace and a comma after the care field. Encoding note: The supplier name shows 'NordstrÃ¶m Textiles' instead of 'Nordström Textiles' due to a UTF-8 issue. Correct example: {\"sku\":\"T-401\",\"color\":\"White\",\"size\":\"S\",\"price\":20.49,\"material\":\"95% organic cotton, 5% elastane\",\"care\":\"machine wash cold\"} SKUs: T-401 appears only once, T-402 appears only once. Inventory: 84 units. Shipping: CAD 5.99. Return policy: 30 days. Size guide: S chest 80 cm length 60 cm; M chest 86 cm length 62 cm; L chest 92 cm length 64 cm.",
+      "planted": [
+        {
+          "type": "encoding",
+          "where": "NordstrÃ¶m Textiles",
+          "explain": "The string 'NordstrÃ¶m' is mojibake for 'Nordström', indicating a UTF-8 encoding problem."
+        },
+        {
+          "type": "json_truncation",
+          "where": "{\"sku\":\"T-400\",\"color\":\"Heather Grey\",\"size\":\"M\",\"price\":20.49,\"material\":\"95% organic cotton, 5% elastane\",\"care\":\"machine wash cold\"",
+          "explain": "This JSON object is missing its closing brace and a comma after the care value."
+        }
+      ],
+      "correct_but_tricky": [
+        "{\"sku\":\"T-401\",\"color\":\"White\",\"size\":\"S\",\"price\":20.49,\"material\":\"95% organic cotton, 5% elastane\",\"care\":\"machine wash cold\"}"
+      ]
+    },
+    {
+      "id": "BD-10",
+      "kind": "broken",
+      "listing_text": "Everyday Women's Cotton T-Shirt - Relaxed V-Neck. Price: CAD 18.49 each. Fabric: 100% combed cotton, 170 gsm. Colors: White, Sand, Sage. Sizes XS-XL. Weight: 0.24 kg (0.53 lb) - correct. International bulk price table (USD): 10-29: 14.99 each; 30-59: 13.99 each. Store policy: All prices are in CAD; the bulk table header says USD, which conflicts with store policy. Review digest: Purchase date 2025-05-20, review date 2025-05-19. (Review was written before purchase.) Size guide: chest 38 cm, length 61 cm, sleeve 18 cm. Exchange rate note: 1 CAD = 0.73 USD (correct). Inventory: 76 units. Shipping: CAD 5.99. Return window: 30 days.",
+      "planted": [
+        {
+          "type": "date_order",
+          "where": "Purchase date 2025-05-20, review date 2025-05-19.",
+          "explain": "The review date is before the purchase date, which is chronologically impossible."
+        },
+        {
+          "type": "unit_or_currency",
+          "where": "All prices are in CAD; the bulk table header says USD, which conflicts with store policy.",
+          "explain": "The bulk table uses USD while the store policy states all prices are in CAD, creating a currency conflict."
+        }
+      ],
+      "correct_but_tricky": [
+        "0.24 kg (0.53 lb)"
+      ]
+    },
+    {
+      "id": "BD-11",
+      "kind": "broken",
+      "listing_text": "Everyday Women's Cotton T-Shirt - Everyday Longline. Price: CAD 22.49. Fabric: 100% combed cotton, 190 gsm. Colors: White, Black, Grey. Sizes XS-XL. Webinar time: 09:00 EST is 14:00 UTC (correct). Another line says 09:00 EST is 13:00 UTC, which is one hour off. Size & pack table: Size, Chest (cm), Length (cm), Sleeve (cm) | XS, 42, 58, 15 | S, 46, 60, 16, 120 | M, 50, 62, 17 | L, 54, 64, 18. The S row has an extra garment-weight column value. Shipping schedule: Order cutoff 14:00 EST (19:00 UTC) is correct, but an old note says 14:00 EST (18:00 UTC). Inventory: S=15, M=20, L=10. Care: machine wash cold, tumble dry low. Return policy: 30 days.",
+      "planted": [
+        {
+          "type": "timezone_conflict",
+          "where": "09:00 EST is 14:00 UTC (correct). Another line says 09:00 EST is 13:00 UTC",
+          "explain": "The two statements give different UTC times for the same EST time, which is a timezone conflict."
+        },
+        {
+          "type": "row_structure",
+          "where": "S, 46, 60, 16, 120",
+          "explain": "This row has an extra fifth value that does not match the four-column size table header."
+        }
+      ],
+      "correct_but_tricky": [
+        "XS, 42, 58, 15"
+      ]
+    },
+    {
+      "id": "BD-12",
+      "kind": "control",
+      "listing_text": "Everyday Women's Cotton T-Shirt - Noon Basic. Price: CAD 15.99 each. Fabric: 100% combed cotton. Sizes XS-XL. Sale: 10% off. Cart example: 3 units at 15.99 = 47.97, minus 10% discount = 4.80, total 43.17. This is correct. Valid leap day: 29 Feb 2028 is a valid restock date. Webinar time: 12:00 PDT is 19:00 UTC (correct). Shipping: free over 75.00 CAD; order subtotal 74.95 CAD, add gift note for 0.05 CAD to qualify. Color: White, Black, Navy. Care: machine wash cold, tumble dry low. Material: 100% cotton. Return window: 30 days. Inventory: 56 units. Size guide: XS chest 78 cm length 58 cm; S chest 82 cm length 60 cm; M chest 88 cm length 62 cm; L chest 94 cm length 64 cm; XL chest 100 cm length 66 cm.",
+      "planted": [],
+      "correct_but_tricky": [
+        "3 units at 15.99 = 47.97, minus 10% discount = 4.80, total 43.17",
+        "29 Feb 2028 is a valid restock date",
+        "12:00 PDT is 19:00 UTC (correct)"
+      ]
+    },
+    {
+      "id": "BD-13",
+      "kind": "control",
+      "listing_text": "Everyday Women's Cotton T-Shirt - FjordSoft. Price: CAD 20.99. Supplier: Nordström Textiles (correct UTF-8). Sizes XS-XL. Product JSON spec: {\"sku\":\"T-600\",\"color\":\"Cloud White\",\"size\":\"M\",\"price\":20.99,\"material\":\"100% organic cotton\"}. This JSON is valid. Conversion: 1 lb = 0.453592 kg (correct). Restock date: 2024-02-29 was valid, and 2028-02-29 will also be valid. Care: machine wash cold. Size guide: S chest 80 cm length 60 cm; M chest 86 cm length 62 cm; L chest 92 cm length 64 cm. Shipping: CAD 5.99 flat. Inventory: 67 units. Return policy: 30 days.",
+      "planted": [],
+      "correct_but_tricky": [
+        "Nordström Textiles",
+        "1 lb = 0.453592 kg (correct)",
+        "2024-02-29 was valid, and 2028-02-29 will also be valid"
+      ]
+    },
+    {
+      "id": "BD-14",
+      "kind": "control",
+      "listing_text": "Everyday Women's Cotton T-Shirt - Dusk Tone. Price: CAD 19.49. Fabric: 100% combed cotton. Sizes XS-XL. Variant table: SKU, Color, Size, Price | T-771, White, S, 19.49 | T-772, White, S, 19.49 | T-773, Black, M, 19.49 | T-774, Navy, L, 19.49. Note: T-771 and T-772 are distinct SKUs with the same color and size. This is not a duplicate; they are different styles. Bulk order CSV: T-771,White,S,19.49; T-772,White,S,19.49; T-773,Black,M,19.49. Totals: 2 units at 19.49 = 38.98; plus 5.99 shipping = 44.97, which is correct. Leap date: 2028-02-29 is valid. Care: 100% cotton. Inventory: T-771: 22, T-772: 23. Shipping: CAD 5.99. Return window: 30 days.",
+      "planted": [],
+      "correct_but_tricky": [
+        "T-771, White, S, 19.49 | T-772, White, S, 19.49",
+        "2 units at 19.49 = 38.98; plus 5.99 shipping = 44.97"
+      ]
+    },
+    {
+      "id": "BD-15",
+      "kind": "control",
+      "listing_text": "Everyday Women's Cotton T-Shirt - Bayside Relaxed. Price: CAD 17.99. Fabric: 100% combed cotton. Sizes XS-XL. Flash sale: 20% off. Price calculation: 17.99 × 0.20 = 3.60; discounted price 14.39 CAD. This is correct. Time zone note: 09:00 EDT is 13:00 UTC (correct). Another correct note: 14:00 EST is 19:00 UTC. Restock date: 2025-10-31 is valid; and 2028-02-29 is valid. Size table: XS: 42 cm chest, S: 46 cm chest, M: 50 cm chest. Care: 100% combed cotton. Shipping: free over 60 CAD. Inventory: 45 units. Return policy: 30 days. Product description: a lightweight everyday cotton T-shirt with a relaxed fit, reinforced shoulder seams, and a ribbed crew neck.",
+      "planted": [],
+      "correct_but_tricky": [
+        "17.99 × 0.20 = 3.60; discounted price 14.39 CAD",
+        "09:00 EDT is 13:00 UTC (correct)",
+        "2028-02-29 is valid"
+      ]
+    }
+  ]
+}

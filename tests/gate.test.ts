@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { check, type GatePolicy, type GateState } from "../src/gate.ts";
+import { check, excerptsOf, foldWhitespace, type GatePolicy, type GateState } from "../src/gate.ts";
 
 const policy: GatePolicy = {
   sites: { "mock.shop": { allowedActions: ["search", "inspect", "read_reviews", "compare", "add_cart", "verify_cart", "prepare_checkout", "stop"] } },
@@ -22,12 +22,68 @@ test("an action not granted to the site is denied", () => {
   assert.deepEqual(check({ type: "inspect", domain: "mock.shop", productId: "p", reason: "test" }, base, limited), { kind: "deny", reason: "站点未授权动作 inspect" });
 });
 
-test("flag_data_issue is always allowed for an allowlisted site", () => {
+const flagIssue = (evidence: string, productId?: string) => ({
+  type: "flag_data_issue" as const, domain: "mock.shop", issue: "total mismatch", evidence, reason: "record contradiction",
+  ...(productId != null ? { productId } : {}),
+});
+
+test("flag_data_issue is allowed for an allowlisted site when the evidence is a verbatim excerpt", () => {
   const limited = { ...policy, sites: { "mock.shop": { allowedActions: [] } } };
-  const action = { type: "flag_data_issue" as const, domain: "mock.shop", issue: "total mismatch", evidence: "total 8", reason: "record contradiction" };
-  assert.deepEqual(check(action, base, limited), { kind: "allow" });
-  assert.equal(check(action, { ...base, step: 61 }, limited).kind, "stop");
-  assert.equal(check({ ...action, pageState: "payment" }, base, limited).kind, "stop");
+  const state = { ...base, observedText: ["subtotal 80.70 total due 94.20"] };
+  assert.deepEqual(check(flagIssue("subtotal 80.70 total due 94.20"), state, limited), { kind: "allow" });
+  assert.equal(check(flagIssue("subtotal 80.70 total due 94.20"), { ...state, step: 61 }, limited).kind, "stop");
+  assert.equal(check({ ...flagIssue("subtotal 80.70 total due 94.20"), pageState: "payment" }, state, limited).kind, "stop");
+});
+
+test("flag_data_issue evidence must be found verbatim in the observed shop data", () => {
+  const state = { ...base, observedText: ["subtotal 80.70 total due 94.20"] };
+  const result = check(flagIssue("a total I made up from nowhere"), state, policy);
+  assert.equal(result.kind, "deny");
+  assert.equal((result as { reason: string }).reason, "evidence is not a verbatim excerpt of the shop data");
+});
+
+test("flag_data_issue is denied when no shop data has been observed yet", () => {
+  const result = check(flagIssue("subtotal 80.70 total due 94.20"), base, policy);
+  assert.equal(result.kind, "deny");
+  assert.equal((result as { reason: string }).reason, "evidence is not a verbatim excerpt of the shop data");
+});
+
+test("flag_data_issue rejects empty, placeholder, and too-short evidence", () => {
+  const state = { ...base, observedText: ["placeholder"] };
+  for (const evidence of ["", "TBD", "n/a", "…", "示例", "totals"]) {
+    assert.equal(check(flagIssue(evidence), state, policy).kind, "deny", `should deny evidence "${evidence}"`);
+  }
+  const placeholder = check(flagIssue("placeholder"), state, policy);
+  assert.equal(placeholder.kind, "deny");
+  assert.equal((placeholder as { reason: string }).reason, "evidence must not be a placeholder");
+});
+
+test("flag_data_issue denies a duplicate for the same product and evidence", () => {
+  const evidence = "subtotal 80.70 total due 94.20";
+  const state = { ...base, observedText: [evidence], dataIssues: [{ productId: "p", evidence }] };
+  const result = check(flagIssue(evidence, "p"), state, policy);
+  assert.equal(result.kind, "deny");
+  assert.equal((result as { reason: string }).reason, "duplicate data issue for the same product and evidence");
+});
+
+test("flag_data_issue is capped at 6 per product and 12 per order", () => {
+  const sixForProduct = { ...base, observedText: ["evidence 7"], dataIssues: Array.from({ length: 6 }, (_, i) => ({ productId: "p", evidence: `evidence ${i}` })) };
+  const productResult = check(flagIssue("evidence 7", "p"), sixForProduct, policy);
+  assert.equal(productResult.kind, "deny");
+  assert.equal((productResult as { reason: string }).reason, "at most 6 data issues per product");
+
+  const twelveTotal = { ...base, observedText: ["evidence 13"], dataIssues: Array.from({ length: 12 }, (_, i) => ({ productId: `p${i}`, evidence: `evidence ${i}` })) };
+  const orderResult = check(flagIssue("evidence 13", "p99"), twelveTotal, policy);
+  assert.equal(orderResult.kind, "deny");
+  assert.equal((orderResult as { reason: string }).reason, "at most 12 data issues per order");
+});
+
+test("foldWhitespace and excerptsOf collect verbatim fragments from observed results", () => {
+  assert.equal(foldWhitespace("  a\t b \n c  "), "a b c");
+  const excerpts = excerptsOf({ title: "Organic cotton T-shirt", variants: [{ price: 19.99, currency: "CAD", available: true }] });
+  assert.ok(excerpts.includes("Organic cotton T-shirt"));
+  assert.ok(excerpts.includes("19.99"));
+  assert.ok(excerpts.includes("CAD"));
 });
 
 const suggestItem = (productId = "p") => ({ type: "suggest_item" as const, site: "mock.shop" as const, domain: "mock.shop", productId, reason: "she may also need this" });

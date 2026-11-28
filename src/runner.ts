@@ -6,7 +6,7 @@ import type { CartRef, Product, SiteAdapter } from "./adapters/types.ts";
 import { appendAudit, writeState, writeStopReport } from "./audit.ts";
 import { conciergeNotes, type ConciergeNotes } from "./concierge-notes.ts";
 import { CostTracker } from "./cost.ts";
-import { check, handoffAllowed, PAGE_HARDLINES, type GatePolicy, type GateState, type ObservedProduct } from "./gate.ts";
+import { check, excerptsOf, handoffAllowed, PAGE_HARDLINES, type GatePolicy, type GateState, type ObservedProduct } from "./gate.ts";
 import type { Planner, PlannerFeedback } from "./planner.ts";
 import { calculateDeepSeekCost, loadPricing } from "./pricing.ts";
 import { buildRecommendation, type Recommendation } from "./recommendation.ts";
@@ -17,7 +17,7 @@ import type { Suggestion } from "./suggest.ts";
 export interface Profile { required: string[]; avoided: string[]; currency: string; perItemMax: number; cartMax: number; about?: string[]; heightCm?: number; usualSize?: string }
 export interface DataIssue { site?: string; productId?: string; issue: string; evidence: string }
 interface RunnerOptions { planner: Planner; adapter: SiteAdapter; runsRoot?: string; runDir?: string; policy?: GatePolicy; profile?: Profile; slowMs?: number; resumeAfterUnlock?: boolean; resumeFrom?: RunState; onState?: (state: RunState) => void }
-export interface RunState { step: number; status: "running" | "waiting_for_human" | "stopped" | "complete"; cartSnapshot: unknown[]; candidates: unknown[]; dataIssues: DataIssue[]; stopped: boolean; lastToolCall?: string; lastDecision?: string; finalSummary?: string; cumulativeCost: ReturnType<CostTracker["snapshot"]>; checkoutUrl?: string; cartRef?: CartRef; cartTotal?: number; observed?: Record<string, ObservedProduct>; uncertain?: string[]; suggestions?: Suggestion[]; notes?: ConciergeNotes; inCart?: string[]; addCartReason?: string; handoffReason?: string; reviews?: Record<string, Review[]>; recommendation?: Recommendation }
+export interface RunState { step: number; status: "running" | "waiting_for_human" | "stopped" | "complete"; cartSnapshot: unknown[]; candidates: unknown[]; dataIssues: DataIssue[]; stopped: boolean; lastToolCall?: string; lastDecision?: string; finalSummary?: string; cumulativeCost: ReturnType<CostTracker["snapshot"]>; checkoutUrl?: string; cartRef?: CartRef; cartTotal?: number; observed?: Record<string, ObservedProduct>; observedText?: string[]; uncertain?: string[]; suggestions?: Suggestion[]; notes?: ConciergeNotes; inCart?: string[]; addCartReason?: string; handoffReason?: string; reviews?: Record<string, Review[]>; recommendation?: Recommendation }
 export class Runner {
   readonly runDir: string;
   private feedback: PlannerFeedback[] = [];
@@ -35,7 +35,7 @@ export class Runner {
   private addCartReason?: string;
   private handoffReason?: string;
   private reviews: Record<string, Review[]> = {};
-  private state: RunState = { step: 0, status: "running", cartSnapshot: [], candidates: [], dataIssues: [], stopped: false, cumulativeCost: { modelTokens: 0, upstreamApiCalls: 0, estimatedUsd: 0 } };
+  private state: RunState = { step: 0, status: "running", cartSnapshot: [], candidates: [], dataIssues: [], stopped: false, observedText: [], cumulativeCost: { modelTokens: 0, upstreamApiCalls: 0, estimatedUsd: 0 } };
   constructor(private options: RunnerOptions) {
     const root = options.runsRoot ?? "runs"; this.runDir = options.runDir ?? join(root, new Date().toISOString().replace(/[:.]/g, "-"));
     this.stop = new StopController(join(root, "STOP"));
@@ -46,7 +46,7 @@ export class Runner {
     this.about = about;
     this.heightCm = profile.heightCm;
     this.usualSize = profile.usualSize;
-    this.gateState = { stopped: false, step: 1, verifyFailures: {}, cartTotal: 0, observed: {}, ...gateProfile };
+    this.gateState = { stopped: false, step: 1, verifyFailures: {}, cartTotal: 0, observed: {}, observedText: [], dataIssues: [], ...gateProfile };
     const previous = options.resumeFrom;
     if (previous) {
       // Reattach to the cart the stopped run left behind; budgets and verified products carry over.
@@ -56,6 +56,8 @@ export class Runner {
       if (cartRef) options.adapter.restoreCart(cartRef);
       this.gateState.cartTotal = previous.cartTotal ?? 0;
       this.gateState.observed = previous.observed ?? {};
+      this.gateState.observedText = previous.observedText ?? [];
+      this.gateState.dataIssues = (previous.dataIssues ?? []).map((item) => ({ productId: item.productId, evidence: item.evidence }));
       this.gateState.inCart = previous.inCart ?? previous.cartSnapshot?.map((line) => String((line as { variantId?: string }).variantId)).filter(Boolean) ?? [];
       this.gateState.cartUnverified = false;
       this.gateState.suggestions = (previous.suggestions ?? []).map((suggestion) => suggestion.productId);
@@ -115,6 +117,7 @@ export class Runner {
           const issue: DataIssue = { site: action.site, productId: action.productId, issue: action.issue, evidence: action.evidence };
           const result = { summary: "已在本地记录数据问题；没有访问或发送给商店", data: issue, apiCalls: 0, estimatedUsd: 0 };
           this.state.dataIssues.push(issue);
+          this.gateState.dataIssues = [...(this.gateState.dataIssues ?? []), { productId: action.productId, evidence: action.evidence }];
           this.feedback.push({ action, gate: "allow", reason: action.reason, result });
           this.completed.push(action.type); this.state.lastToolCall = action.type; this.state.lastDecision = action.issue;
           await this.record(action, "allow", action.issue, result.summary, 0, 0, modelTokens, modelUsd);
@@ -136,6 +139,9 @@ export class Runner {
         try {
           const sentMutation = action.type === "add_cart" || action.type === "remove_cart";
           const result = await this.stop.runTracked(action.type, sentMutation, (signal, markSent) => this.options.adapter.execute(action, signal, () => { markSent(); mutationSent = true; }));
+          if (action.type === "search" || action.type === "inspect" || action.type === "read_reviews") {
+            this.gateState.observedText = [...(this.gateState.observedText ?? []), ...excerptsOf(result.data)];
+          }
           const total = this.cost.add({ modelTokens: 0, upstreamApiCalls: result.apiCalls, estimatedUsd: result.estimatedUsd });
           await this.record(action, "allow", action.reason, result.summary, result.apiCalls, result.estimatedUsd, modelTokens, modelUsd);
           // The page state the shop actually showed is a hard line too, not only what the planner claims.
@@ -227,6 +233,7 @@ export class Runner {
   }
   private async checkpoint(): Promise<void> {
     this.state.inCart = this.gateState.inCart;
+    this.state.observedText = this.gateState.observedText;
     this.state.notes = conciergeNotes(this.gateState.observed, this.cartItemsForNotes(), this.about);
     this.state.reviews = this.reviews;
     if (this.chosenProductId && this.gateState.observed[this.chosenProductId]) {
