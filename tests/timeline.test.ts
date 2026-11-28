@@ -31,3 +31,8 @@ test("timeline messages are plain language and never expose shop ids or machine 
     assert.doesNotMatch(message, /\{/);
   }
 });
+
+test("timeline shows follow-up no-result text verbatim and never calls a stopped handoff ready", () => {
+  assert.equal(timelineMessage({ action: "prepare_checkout", gate: "deny", reason: "Couldn't find 浅一点 on these shops. Your cart is unchanged: Women's T-shirt." }), "Couldn't find 浅一点 on these shops. Your cart is unchanged: Women's T-shirt.");
+  assert.match(timelineMessage({ action: "prepare_checkout", gate: "stop", reason: "Emergency stop is on" }) ?? "", /^I stopped:/);
+});
