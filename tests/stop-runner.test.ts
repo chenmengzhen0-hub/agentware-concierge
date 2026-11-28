@@ -48,6 +48,16 @@ test("resume reattaches the stopped run's cart, verifies it, then only hands off
   assert.equal(state.status, "waiting_for_human");
 });
 
+test("resume uses the real cart id from local ACTIVE_CART.json when state.json only has the redacted one", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-active-cart-"));
+  const line = { productId: "p", variantId: "v", quantity: 1, unitPrice: 42, currency: "CAD" };
+  await writeFile(join(root, "ACTIVE_CART.json"), JSON.stringify({ cartId: "gid://shopify/Cart/REAL123456", shop: "abulfit.myshopify.com", expectedLine: line }), "utf8");
+  const adapter = MockShopAdapter.forTest({ cartLines: [] });
+  const resumeFrom = { step: 9, status: "stopped" as const, cartSnapshot: [], candidates: [], stopped: true, cumulativeCost: { modelTokens: 0, upstreamApiCalls: 0, estimatedUsd: 0 }, cartRef: { cartId: "gid://…[redacted]", shop: "abulfit.myshopify.com", expectedLine: line } };
+  new Runner({ planner: new ScriptedPlanner([]), adapter, runsRoot: root, resumeAfterUnlock: true, resumeFrom });
+  assert.equal(adapter.cartRef().cartId, "gid://shopify/Cart/REAL123456");
+});
+
 test("a second cart mismatch stops the runner and writes a stop report", async () => {
   const root = await mkdtemp(join(tmpdir(), "concierge-verify-"));
   const planner = new ScriptedPlanner([{ type: "verify_cart", domain: "mock.shop", productId: "p", reason: "post-add" }]);
@@ -55,7 +65,8 @@ test("a second cart mismatch stops the runner and writes a stop report", async (
   const runner = new Runner({ planner, adapter, runsRoot: root });
   const state = await runner.run();
   assert.equal(state.status, "stopped");
-  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /核对.*2 次|两次/);
+  // the reason names the real difference, not just "mismatch"
+  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /核对不一致.*variantId: expected v, got wrong2/);
 });
 
 test("planner stop action produces a stopped state and report", async () => {

@@ -9,28 +9,33 @@ import { ScriptedPlanner } from "./planner.ts";
 import { Runner } from "./runner.ts";
 import { ConciergeService } from "./service.ts";
 import { humanUnlock, setStop } from "./stop.ts";
+import { ShopMcpRouter } from "./adapters/shopmcp.ts";
+import { RealDemoPlanner } from "./real-planner.ts";
 
 const root = process.cwd();
 const runsRoot = join(root, "runs");
 const clients = new Set<ServerResponse>();
 
-function plannerFromEnvironment(task?: string): Planner {
+function plannerFromEnvironment(task?: string, realMode = false): Planner {
   const model = process.env.MODEL ?? "deepseek";
   if (model === "scripted") return new ScriptedPlanner();
   if (model !== "deepseek") throw new Error(`MODEL 只支持 deepseek 或 scripted，收到 ${model}`);
   const apiKey = process.env.DEEPSEEK_API_KEY;
   if (!apiKey) throw new Error("MODEL=deepseek 需要环境变量 DEEPSEEK_API_KEY");
-  return new DeepSeekPlanner({ apiKey, taskContext: task });
+  return new DeepSeekPlanner({ apiKey, taskContext: task, realMode });
 }
 
 const service = new ConciergeService({
   runsRoot,
-  runFactory: (request) => new Runner({
-    planner: plannerFromEnvironment(request?.task), adapter: new MockShopAdapter(), runsRoot, runDir: request?.resume?.runDir,
-    resumeAfterUnlock: Boolean(request?.resume), resumeFrom: request?.resume?.state,
-    slowMs: Number(process.env.SLOW_MS ?? 0),
-    onState: () => void broadcast(),
-  }),
+  runFactory: (request) => {
+    const real = request?.mode === "real" || Boolean(request?.resume?.state?.cartRef?.shop);
+    return new Runner({
+      planner: real ? (process.env.MODEL === "deepseek" ? plannerFromEnvironment(request?.task, true) : new RealDemoPlanner()) : plannerFromEnvironment(request?.task), adapter: real ? new ShopMcpRouter() : new MockShopAdapter(), runsRoot, runDir: request?.resume?.runDir,
+      profile: real ? { required: ["legging", "high-rise", "squat-proof"], avoided: ["final sale"], currency: "GBP", perItemMax: 45, cartMax: 100 } : undefined,
+      resumeAfterUnlock: Boolean(request?.resume), resumeFrom: request?.resume?.state,
+      slowMs: Number(process.env.SLOW_MS ?? 0), onState: () => void broadcast(),
+    });
+  },
 });
 
 async function snapshot() { const latest = await service.latest(); return { running: service.isRunning(), recoverable: !service.isRunning() && latest.state?.status === "running", ...latest }; }
@@ -65,7 +70,7 @@ const server = createServer(async (request, response) => {
     if (request.method === "GET" && url.pathname === "/api/status") return json(response, 200, await snapshot());
     if (request.method === "GET" && url.pathname === "/api/demo-user") return json(response, 200, JSON.parse(await readFile(join(root, "fixtures", "demo-user.json"), "utf8")));
     if (request.method === "GET" && url.pathname === "/api/events") { response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" }); clients.add(response); response.write(`data: ${JSON.stringify(await snapshot())}\n\n`); request.on("close", () => clients.delete(response)); return; }
-    if (request.method === "POST" && url.pathname === "/api/start") { const body = await readJsonBody(request); const result = await service.startRun({ task: typeof body.task === "string" ? body.task : undefined }); await broadcast(); return json(response, result.accepted ? 202 : 409, result); }
+    if (request.method === "POST" && url.pathname === "/api/start") { const body = await readJsonBody(request); const result = await service.startRun({ task: typeof body.task === "string" ? body.task : undefined, mode: body.mode === "real" ? "real" : "mock" }); await broadcast(); return json(response, result.accepted ? 202 : 409, result); }
     if (request.method === "POST" && url.pathname === "/api/stop") { if (!service.isRunning()) return json(response, 409, { stopped: false, reason: "当前没有运行中的任务" }); await setStop(runsRoot); await broadcast(); return json(response, 202, { stopped: true }); }
     if (request.method === "POST" && url.pathname === "/api/unlock") {
       if (service.isRunning()) return json(response, 409, { accepted: false, reason: "当前任务尚未停稳" });

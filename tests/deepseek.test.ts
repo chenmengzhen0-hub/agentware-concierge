@@ -9,11 +9,12 @@ test("DeepSeek planner turns a recorded tool call into a validated runner-owned-
   let requestBody: any;
   const planner = new DeepSeekPlanner({ apiKey: "test-only", taskContext: "找一件浅色纯棉 T 恤", fetcher: async (_url, init) => { requestBody = JSON.parse(String(init?.body)); return response("search", { query: "shirt", reason: "寻找棉 T 恤" }); } });
   const action = await planner.next([]);
-  assert.deepEqual(action, { type: "search", domain: "mock.shop", query: "shirt", reason: "寻找棉 T 恤" });
+  assert.deepEqual(action, { type: "search", site: "mock.shop", domain: "mock.shop", query: "shirt", reason: "寻找棉 T 恤" });
   assert.deepEqual(requestBody.tools.map((tool: any) => tool.function.name), ["search", "inspect", "read_reviews", "compare", "add_cart", "verify_cart", "prepare_checkout", "stop"]);
   assert.equal(requestBody.thinking.type, "disabled");
   assert.equal(requestBody.tool_choice, "required");
   assert.match(JSON.stringify(requestBody.messages), /浅色纯棉 T 恤/);
+  assert.equal(requestBody.tools[0].function.parameters.required.includes("site"), true);
   assert.deepEqual(planner.takeUsage(), { promptTokens: 100, cacheHitTokens: 60, cacheMissTokens: 40, completionTokens: 20 });
 });
 

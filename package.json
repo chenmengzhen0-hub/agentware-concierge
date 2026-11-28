@@ -7,9 +7,11 @@
     "start": "tsx src/server.ts",
     "tools:export": "tsx src/tools.ts",
     "demo": "tsx src/cli.ts demo",
+    "demo:real": "tsx src/cli.ts demo-real",
     "test": "node --test --import tsx tests/*.test.ts",
     "test:live": "tsx src/cli.ts live-test",
     "test:live:ds": "tsx src/cli.ts live-test-ds",
+    "test:live:real": "tsx src/cli.ts live-test-real",
     "stop": "tsx src/cli.ts stop",
     "unlock": "tsx src/cli.ts unlock",
     "status": "tsx src/cli.ts status"
@@ -22,5 +24,7 @@
     "tsx": "^4.20.0",
     "typescript": "^5.9.0"
   },
-  "engines": { "node": ">=22" }
+  "engines": {
+    "node": ">=22"
+  }
 }

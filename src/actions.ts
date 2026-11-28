@@ -1,6 +1,9 @@
 import * as z from "zod/v4";
 
-const common = { domain: z.string(), reason: z.string(), pageState: z.enum(["normal", "login", "captcha", "personal_info", "payment"]).optional() };
+export const SITE_NAMES = ["mock.shop", "TALA", "AYBL"] as const;
+export type SiteName = typeof SITE_NAMES[number];
+export const SITE_DOMAINS: Record<SiteName, string> = { "mock.shop": "mock.shop", TALA: "wearetala.myshopify.com", AYBL: "abulfit.myshopify.com" };
+const common = { site: z.enum(SITE_NAMES).optional(), domain: z.string(), reason: z.string(), pageState: z.enum(["normal", "login", "captcha", "personal_info", "payment"]).optional() };
 export const actionSchemas = {
   search: z.object({ type: z.literal("search"), ...common, query: z.string(), filters: z.record(z.string(), z.string()).optional() }),
   inspect: z.object({ type: z.literal("inspect"), ...common, productId: z.string() }),
