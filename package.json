@@ -1,0 +1,23 @@
+{
+  "name": "agentware-concierge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo": "tsx src/cli.ts demo",
+    "test": "node --test --import tsx tests/*.test.ts",
+    "test:live": "tsx src/cli.ts live-test",
+    "stop": "tsx src/cli.ts stop",
+    "unlock": "tsx src/cli.ts unlock",
+    "status": "tsx src/cli.ts status"
+  },
+  "dependencies": {
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
+  },
+  "engines": { "node": ">=22" }
+}

@@ -1,0 +1,7 @@
+{
+  "mock.shop": {
+    "adapter": "mockshop",
+    "channelLabel": "模拟店",
+    "allowedActions": ["search", "inspect", "read_reviews", "compare", "add_cart", "verify_cart", "prepare_checkout", "stop"]
+  }
+}
