@@ -52,3 +52,29 @@ test("prepare_checkout returns a handoff without fetching the checkout URL", asy
   assert.equal(handoff.checkoutUrl, "https://checkout.mock.shop/hand-off");
   assert.equal(requested.includes(handoff.checkoutUrl), false);
 });
+
+test("mock.shop products keep adapter-returned image and product URLs", async () => {
+  const adapter = new MockShopAdapter(async (_url, init) => {
+    const body = JSON.parse(String(init?.body));
+    assert.match(body.query, /featuredImage/);
+    assert.match(body.query, /onlineStoreUrl/);
+    return Response.json({ data: { products: { nodes: [{
+      id: "gid://p/1", title: "Cotton tee", description: "Cotton", productType: "T-shirt", handle: "cotton-tee",
+      featuredImage: { url: "https://cdn.mock.shop/tee.jpg" }, onlineStoreUrl: "https://demostore.mock.shop/products/cotton-tee",
+      variants: { nodes: [{ id: "gid://v/1", title: "Small / Green", availableForSale: true, price: { amount: "40", currencyCode: "CAD" } }] }
+    }] } } });
+  });
+  const [product] = await adapter.search("cotton tee");
+  assert.equal(product?.imageUrl, "https://cdn.mock.shop/tee.jpg");
+  assert.equal(product?.productUrl, "https://demostore.mock.shop/products/cotton-tee");
+  assert.deepEqual(product?.rating, { value: 4.3, count: 3, note: "demo reviews" });
+});
+
+test("mock.shop omits product URL when the adapter returns none", async () => {
+  const adapter = new MockShopAdapter(async () => Response.json({ data: { products: { nodes: [{
+    id: "gid://p/1", title: "Slides", description: "", productType: "Shoes", handle: "slides", onlineStoreUrl: null,
+    featuredImage: { url: "https://cdn.shopify.com/slides.jpg" }, variants: { nodes: [] }
+  }] } } }));
+  const [product] = await adapter.search("slides");
+  assert.equal(product?.productUrl, undefined);
+});

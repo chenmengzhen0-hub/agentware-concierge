@@ -1,0 +1,124 @@
+export function storeUrlAllowed(value, hosts) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && hosts.some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`));
+  } catch { return false; }
+}
+
+const $ = (id) => document.getElementById(id);
+const node = (tag, className, text) => {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text !== undefined) el.textContent = String(text);
+  return el;
+};
+const money = (currency, amount) => `${currency || ""} ${Number(amount || 0).toFixed(2)}`.trim();
+const shopByDomain = new Map();
+
+function safeLink(label, value, hosts, className = "button-link") {
+  if (!value || !storeUrlAllowed(value, hosts)) return null;
+  const link = node("a", className, label);
+  link.href = value; link.target = "_blank"; link.rel = "noopener noreferrer";
+  return link;
+}
+
+async function loadShops() {
+  const shops = await fetch("/api/shops").then((response) => response.json());
+  const list = $("shops"); list.replaceChildren();
+  for (const shop of shops) {
+    shopByDomain.set(shop.domain, shop);
+    const card = node("article", "shop-card");
+    const title = safeLink(shop.name, shop.homeUrl, shop.hosts, "shop-name") || node("strong", "shop-name", shop.name);
+    card.append(title, node("span", "shop-scope", shop.capability), node("span", "shop-currency", shop.currency)); list.append(card);
+  }
+}
+
+function englishReason(value, fallback) {
+  const text = String(value || "");
+  return /[^\x00-\x7F]/.test(text) ? fallback : text;
+}
+function sentence(entry, products = new Map()) {
+  const p = entry.params || {}, shop = p.site || p.domain || "the shop";
+  const productName = products.get(p.productId)?.title || p.productId || "that item";
+  if (entry.gate === "deny") return `Skipped ${productName}: ${englishReason(entry.reason, "the verified product data did not meet the requirement")}.`;
+  if (entry.action === "search") { const count = String(entry.adapterSummary || "").match(/\d+/)?.[0]; return `Looking at ${shop} for '${p.query || "your request"}'… ${count ? `found ${count}` : "search complete"}.`; }
+  if (entry.action === "inspect") return `Checking ${productName}: material, sizes, price.`;
+  if (entry.action === "read_reviews") return `Checking the available rating summary for ${shop}.`;
+  if (entry.action === "compare") return `Comparing ${p.productIds?.length || 0} verified options.`;
+  if (entry.action === "add_cart") return `Added the selected item (${p.variantId || "variant"}, ${money(p.currency, p.unitPrice)}) to your cart.`;
+  if (entry.action === "verify_cart") return /一致|match/i.test(entry.adapterSummary || "") ? "Re-read the cart from the shop: it matches." : `The cart did not match: ${entry.adapterSummary || entry.reason}.`;
+  if (entry.action === "flag_data_issue") return `I don't trust this listing: ${englishReason(entry.reason, "the product data conflicts")}.`;
+  if (entry.action === "prepare_checkout") return "Everything is checked. The shop's handoff link is ready for you.";
+  if (entry.action === "stop" || entry.gate === "stop") return `I stopped: ${englishReason(entry.reason, "the task could not continue safely")}.`;
+  return englishReason(entry.reason || entry.adapterSummary, `${entry.action} complete.`);
+}
+
+function selected(data) {
+  const state = data.state || {}, expected = state.cartRef?.expectedLine || state.cartSnapshot?.[0];
+  if (!expected) return {};
+  const product = (state.candidates || []).find((item) => item.id === expected.productId) || {};
+  const variant = product.variants?.find((item) => item.id === expected.variantId) || {};
+  const add = [...(data.timeline || [])].reverse().find((item) => item.action === "add_cart");
+  return { expected, product, variant, add };
+}
+
+function renderRecommendation(data) {
+  const section = $("recommendation"), { expected, product, variant, add } = selected(data);
+  const visible = Boolean(expected && ["add_cart", "verify_cart", "prepare_checkout"].includes(data.state?.lastToolCall));
+  section.hidden = !visible; if (!visible) return;
+  const shop = shopByDomain.get(add?.params?.domain) || { name: add?.params?.site || "Shop", hosts: [] };
+  const media = node("div", "product-media");
+  if (product.imageUrl && storeUrlAllowed(product.imageUrl, shop.imageHosts || shop.hosts)) { const image = node("img"); image.src = product.imageUrl; image.alt = product.title || "Recommended product"; media.append(image); }
+  else media.append(node("div", "image-placeholder", "Product image unavailable"));
+  const body = node("div", "product-copy");
+  body.append(node("p", "eyebrow", `Recommended from ${shop.name}`), node("h2", "", product.title || "Your selected item"), node("p", "product-price", `${money(expected.currency, expected.unitPrice)} item price`), node("p", "muted", variant.title || expected.variantId));
+  body.append(node("h3", "", "Why this one"), node("p", "", englishReason(add?.reason, "It met the verified material, stock, size and item-price checks.").slice(0, 180)));
+  const unmet = (data.timeline || []).map((e) => e.reason).filter((r) => /soft preference (?:not met|unmet)/i.test(r || ""));
+  body.append(node("h3", "", "Not met"), node("p", "", unmet.length ? [...new Set(unmet)].join("; ") : "None recorded"));
+  const rating = product.rating;
+  body.append(node("p", "rating", rating ? `★ ${rating.value} · ${rating.count} ratings · ${shop.name === "mock.shop" ? "demo reviews" : "rating summary, not individual reviews"}` : "No rating summary available"));
+  const view = safeLink("View on store", product.productUrl, shop.productHosts || []); if (view) body.append(view);
+  section.replaceChildren(media, body);
+}
+
+function renderCart(data) {
+  const section = $("cart-check"), lines = data.state?.cartSnapshot || [];
+  section.hidden = !lines.length; if (!lines.length) return;
+  const { product, variant } = selected(data), list = node("div", "cart-lines");
+  for (const line of lines) { const row = node("div", "cart-line"); row.append(node("strong", "", product.title || line.productId), node("span", "", line.variantTitle || variant?.title || line.variantId), node("span", "", `Qty ${line.quantity}`), node("span", "", money(line.currency, line.unitPrice)), node("span", "verified", "✓ read back from the shop")); list.append(row); }
+  const add = [...(data.timeline || [])].reverse().find((e) => e.action === "add_cart"), shop = shopByDomain.get(add?.params?.domain) || { hosts: [] };
+  const checkout = safeLink("Go to checkout — you pay", data.state?.checkoutUrl, shop.hosts, "checkout-button");
+  section.replaceChildren(node("h2", "", "Cart check"), list); if (checkout) section.append(checkout, node("p", "checkout-note", "I will never open this link. Only your click can continue."));
+}
+
+function renderIssues(data) {
+  const issues = data.state?.dataIssues || [], card = $("data-issues"); card.hidden = !issues.length;
+  if (issues.length) { const list = node("div", "issue-list"); issues.forEach((issue) => list.append(node("p", "", `I don't trust this listing: ${issue.issue}. ${issue.evidence}`))); card.replaceChildren(node("h2", "", "Data issue"), list); }
+}
+function renderStop(data) {
+  const card = $("stop-card"), report = data.stopReport; card.hidden = data.state?.status !== "stopped";
+  if (!card.hidden) { const count = report?.uncertain?.length || 0; const uncertain = count ? ` ${count} request${count === 1 ? "" : "s"} may still be billed.` : ""; const reason = englishReason(report?.reason || data.state?.lastDecision, "you pressed Emergency stop"); card.replaceChildren(node("h2", "", "Stopped safely"), node("p", "", `I stopped because ${reason}.${uncertain}`)); }
+}
+function auditEntry(entry) {
+  const item = node("article", `audit-entry ${entry.gate === "allow" ? "" : "audit-warning"}`); item.append(node("strong", "", `Step ${entry.step} · ${entry.action} · Gate ${entry.gate}`), node("p", "", sentence(entry)));
+  const details = node("details"), pre = node("pre", ""); pre.textContent = JSON.stringify(entry.params || {}, null, 2); details.append(node("summary", "", "Parameters and details"), pre); item.append(details); return item;
+}
+
+export function render(data) {
+  const state = data.state || {}, timeline = data.timeline || [];
+  $("connection").textContent = data.running ? "Working" : state.status === "waiting_for_human" ? "Ready for you" : state.status || "Ready";
+  $("start").disabled = Boolean(data.running || data.recoverable); $("real-start").disabled = Boolean(data.running || data.recoverable); $("stop").disabled = !data.running; $("unlock").hidden = !(state.status === "stopped" || data.recoverable);
+  const products = new Map((state.candidates || []).map((product) => [product.id, product]));
+  const conversation = $("conversation"); conversation.replaceChildren(); if (!timeline.length) conversation.append(node("p", "empty", "Tell me what you need. I’ll explain each step and stop before checkout.")); timeline.forEach((entry) => conversation.append(node("p", `message ${entry.gate === "deny" || entry.gate === "stop" ? "message-warning" : ""}`, sentence(entry, products)))); conversation.scrollTop = conversation.scrollHeight;
+  renderRecommendation(data); renderCart(data); renderIssues(data); renderStop(data);
+  $("metric-step").textContent = String(state.step || 0); $("metric-tool").textContent = state.lastToolCall || "—"; $("metric-decision").textContent = englishReason(state.lastDecision, state.lastToolCall ? `${state.lastToolCall} completed safely` : "No decision yet"); $("metric-cost").textContent = `${state.cumulativeCost?.modelTokens || 0} tokens · $${Number(state.cumulativeCost?.estimatedUsd || 0).toFixed(6)}`;
+  const audit = $("audit-timeline"); audit.replaceChildren(); [...timeline].reverse().forEach((entry) => audit.append(auditEntry(entry))); if (!timeline.length) audit.append(node("p", "empty", "No audit entries yet.")); $("raw-stop-report").textContent = data.stopReport ? JSON.stringify(data.stopReport, null, 2) : "No stop report.";
+}
+async function post(path, body) { const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) }); const result = await response.json(); if (!response.ok) window.alert(result.reason || result.error || "Request failed"); return result; }
+
+if (typeof document !== "undefined") {
+  await loadShops();
+  $("demo").onclick = async () => { $("task").value = (await fetch("/api/demo-user").then((r) => r.json())).task; }; $("start").onclick = () => post("/api/start", { task: $("task").value }); $("real-start").onclick = () => post("/api/start", { task: $("task").value, mode: "real" }); $("stop").onclick = () => post("/api/stop"); $("unlock").onclick = () => post("/api/unlock");
+  document.querySelectorAll("[data-tab]").forEach((button) => button.addEventListener("click", () => { document.querySelectorAll("[data-tab]").forEach((item) => item.classList.toggle("active", item === button)); $("concierge-page").hidden = button.dataset.tab !== "concierge"; $("audit-page").hidden = button.dataset.tab !== "audit"; }));
+  const events = new EventSource("/api/events"); events.onopen = () => $("connection-dot").classList.add("online"); events.onerror = () => $("connection-dot").classList.remove("online"); events.onmessage = (event) => render(JSON.parse(event.data)); fetch("/api/status").then((response) => response.json()).then(render);
+}

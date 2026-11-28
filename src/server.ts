@@ -1,5 +1,6 @@
 import { createServer, type ServerResponse } from "node:http";
 import { readFile, readdir, rm } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MockShopAdapter } from "./adapters/mockshop.ts";
@@ -14,7 +15,7 @@ import { RealDemoPlanner } from "./real-planner.ts";
 import { mockProfile, REAL_STORE_PROFILE } from "./profiles.ts";
 
 const root = process.cwd();
-const runsRoot = join(root, "runs");
+const runsRoot = process.env.RUNS_ROOT ? join(root, process.env.RUNS_ROOT) : join(root, "runs");
 const clients = new Set<ServerResponse>();
 
 function plannerFromEnvironment(task?: string, realMode = false): Planner {
@@ -46,6 +47,11 @@ const service = new ConciergeService({
  * only on the console page, which is served to 127.0.0.1 alone: the person it is meant for.
  */
 const handoffs = new Map<string, string>();
+const shopPresentation: Record<string, { name: string; homeUrl: string; currency: string; capability: string; productHosts: string[]; imageHosts: string[] }> = {
+  "mock.shop": { name: "mock.shop", homeUrl: "https://mock.shop", currency: "CAD", capability: "Browse, cart & hand off", productHosts: ["mock.shop"], imageHosts: ["mock.shop", "cdn.shopify.com"] },
+  "wearetala.myshopify.com": { name: "TALA", homeUrl: "https://wearetala.com", currency: "GBP", capability: "Browse, cart & hand off", productHosts: ["wearetala.com", "wearetala.myshopify.com"], imageHosts: ["wearetala.com", "cdn.shopify.com"] },
+  "abulfit.myshopify.com": { name: "AYBL", homeUrl: "https://aybl.com", currency: "GBP", capability: "Browse, cart & hand off", productHosts: ["aybl.com", "abulfit.myshopify.com"], imageHosts: ["aybl.com", "cdn.shopify.com"] },
+};
 
 interface StopReport { step?: number; reason?: string; hardline?: string; latencyMs?: number; uncertain: string[]; cart: unknown[] }
 
@@ -116,6 +122,14 @@ const server = createServer(async (request, response) => {
       const htmlPath = fileURLToPath(new URL("../public/index.html", import.meta.url));
       response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }); response.end(await readFile(htmlPath)); return;
     }
+    if (request.method === "GET" && url.pathname === "/concierge.js") {
+      const scriptPath = fileURLToPath(new URL("../public/concierge.js", import.meta.url));
+      response.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" }); response.end(await readFile(scriptPath)); return;
+    }
+    if (request.method === "GET" && url.pathname === "/api/shops") {
+      const sites = loadSites();
+      return json(response, 200, Object.keys(sites).map((domain) => ({ domain, ...shopPresentation[domain], hosts: sites[domain]?.handoffHosts ?? [] })).filter((shop) => shop.name));
+    }
     if (request.method === "GET" && url.pathname === "/api/status") return json(response, 200, await snapshot());
     if (request.method === "GET" && url.pathname === "/api/demo-user") return json(response, 200, JSON.parse(await readFile(join(root, "fixtures", "demo-user.json"), "utf8")));
     if (request.method === "GET" && url.pathname === "/api/events") { response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" }); clients.add(response); response.write(`data: ${JSON.stringify(await snapshot())}\n\n`); request.on("close", () => clients.delete(response)); return; }
@@ -140,4 +154,8 @@ server.listen(port, "127.0.0.1", () => console.log(`购物管家控制台：http
 async function readJsonBody(request: import("node:http").IncomingMessage): Promise<any> {
   let text = ""; for await (const chunk of request) text += chunk;
   return text ? JSON.parse(text) : {};
+}
+
+function loadSites(): Record<string, { handoffHosts?: string[] }> {
+  return JSON.parse(readFileSync(join(root, "policy", "sites.json"), "utf8"));
 }

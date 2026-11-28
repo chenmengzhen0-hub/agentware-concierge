@@ -44,3 +44,18 @@ test("cart readback treats official numeric GBP amounts as minor units and reuse
   assert.deepEqual(await adapter.prepareCheckout(), { checkoutUrl: "https://shop.app/cart/token-secret" });
   await assert.rejects(() => adapter.addToCart(expected), /只能创建一辆购物车/);
 });
+
+test("Shop MCP products keep image and product URL fields from the recorded response shape", async () => {
+  const fake = async (_url: string, init?: RequestInit) => {
+    const request = JSON.parse(String(init?.body));
+    if (request.method === "tools/list") return Response.json({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "search_catalog" }] } });
+    return Response.json({ jsonrpc: "2.0", id: request.id, result: { structuredContent: { catalog: { products: [{
+      id: "p1", title: "Leggings", description: "Soft", seller: { domain: "abulfit.myshopify.com" },
+      media: [{ url: "https://cdn.shopify.com/leggings.jpg" }],
+      variants: [{ id: "v1", title: "S", available: true, price: { amount: 2940, currency: "GBP" }, url: "https://aybl.com/products/leggings" }]
+    }] } } } });
+  };
+  const [product] = await new ShopMcpAdapter("AYBL", "abulfit.myshopify.com", fake).search("leggings");
+  assert.equal(product?.imageUrl, "https://cdn.shopify.com/leggings.jpg");
+  assert.equal(product?.productUrl, "https://aybl.com/products/leggings");
+});
