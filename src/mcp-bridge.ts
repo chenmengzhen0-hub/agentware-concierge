@@ -53,7 +53,7 @@ export interface ToolAnnotations {
 /** Rebuild a full Action from the model-facing tool arguments (site/domain are derived). */
 export function actionFromArgs(type: ActionType, args: Record<string, unknown>): Action {
   const site = (args.site as SiteName | undefined) ?? "mock.shop";
-  const reason = type === "flag_data_issue" ? (args.reason as string | undefined) ?? "记录矛盾数据" : String(args.reason);
+  const reason = type === "flag_data_issue" ? (args.reason as string | undefined) ?? "Record conflicting data" : String(args.reason);
   return { ...args, type, site, domain: SITE_DOMAINS[site], reason } as Action;
 }
 
@@ -130,7 +130,7 @@ export class McpBridgePlanner implements Planner {
     if (ready) return Promise.resolve(ready);
     return new Promise<Job>((resolve, reject) => {
       const cleanup = () => { this.wake = undefined; signal?.removeEventListener("abort", onAbort); };
-      const onAbort = () => { cleanup(); reject(signal?.reason ?? new Error("急停")); };
+      const onAbort = () => { cleanup(); reject(signal?.reason ?? new Error("Emergency stop")); };
       if (signal?.aborted) { onAbort(); return; }
       signal?.addEventListener("abort", onAbort, { once: true });
       this.wake = () => {
@@ -179,60 +179,60 @@ export class McpBridgePlanner implements Planner {
 function synthesize(action: Action, state?: RunState): PlannerFeedback {
   if (action.type === "stop") return { action, gate: "allow", reason: state?.lastDecision ?? action.reason };
   if (state?.status === "waiting_for_human") {
-    return { action, gate: "allow", reason: action.reason, result: { summary: "已取得交给人的结账链接（未打开）", data: state.checkoutUrl ? { checkoutUrl: state.checkoutUrl } : undefined, apiCalls: 0, estimatedUsd: 0 } };
+    return { action, gate: "allow", reason: action.reason, result: { summary: "Obtained checkout link for the person (not opened)", data: state.checkoutUrl ? { checkoutUrl: state.checkoutUrl } : undefined, apiCalls: 0, estimatedUsd: 0 } };
   }
-  return { action, gate: "stop", reason: state?.lastDecision ?? "运行已停止" };
+  return { action, gate: "stop", reason: state?.lastDecision ?? "Run stopped" };
 }
 
 /** Map a PlannerFeedback to an MCP tool result: Markdown text plus isError for deny/stop. */
 export function feedbackToResult(feedback: PlannerFeedback): { isError: boolean; text: string } {
   const isError = feedback.gate === "deny" || feedback.gate === "stop";
   if (isError) {
-    return { isError: true, text: `## ${feedback.gate === "deny" ? "被 Gate 拒绝" : "已停止"}\n\n- 动作：\`${feedback.action.type}\`\n- gate：${feedback.gate}\n- 原因：${feedback.reason}\n- 下一步：${nextStepFor(feedback)}` };
+    return { isError: true, text: `## ${feedback.gate === "deny" ? "Rejected by Gate" : "Stopped"}\n\n- Action: \`${feedback.action.type}\`\n- Gate: ${feedback.gate}\n- Reason: ${feedback.reason}\n- Next step: ${nextStepFor(feedback)}` };
   }
   const data = feedback.result?.data;
   const lines = [
-    "## 执行完成",
+    "## Action completed",
     "",
-    `- 动作：\`${feedback.action.type}\``,
-    `- gate：${feedback.gate}`,
-    `- 原因：${feedback.reason}`,
+    `- Action: \`${feedback.action.type}\``,
+    `- Gate: ${feedback.gate}`,
+    `- Reason: ${feedback.reason}`,
   ];
-  if (feedback.result?.summary) lines.push(`- 摘要：${feedback.result.summary}`);
+  if (feedback.result?.summary) lines.push(`- Summary: ${feedback.result.summary}`);
   if (data !== undefined) {
     // Search lists are compact (inspect returns the full product), so a whole result page fits.
     const { json, omitted } = fitJson(feedback.action.type === "search" && Array.isArray(data) ? data.map(compactProduct) : data);
-    lines.push("", "### 数据", "", "```json", json, "```");
-    if (omitted) lines.push("", `（还有 ${omitted} 条结果太长没有显示：换一个更具体的搜索词。）`);
+    lines.push("", "### Data", "", "```json", json, "```");
+    if (omitted) lines.push("", `(${omitted} more results were too long to display; use a more specific search term.)`);
   }
   return { isError: false, text: lines.join("\n") };
 }
 
 export function statusMarkdown(status: McpStatus): string {
   const state = status.state;
-  const lines = ["## 当前运行状态", "", `- 运行中：${status.running ? "是" : "否"}`];
-  if (!state) { lines.push("- 状态：还没有运行记录"); return lines.join("\n"); }
-  lines.push(`- 状态：${state.status}`);
-  lines.push(`- 步骤：${state.step}`);
-  if (state.lastToolCall) lines.push(`- 最近工具：${state.lastToolCall}`);
-  if (state.lastDecision) lines.push(`- 最近决策：${state.lastDecision}`);
-  lines.push(`- 累计花费：$${state.cumulativeCost?.estimatedUsd?.toFixed?.(6) ?? "0"}`);
-  lines.push(`- 购物车：${(state.cartSnapshot ?? []).length ? JSON.stringify(state.cartSnapshot) : "空"}`);
-  if (state.dataIssues?.length) lines.push(`- 数据问题：${state.dataIssues.map((item) => item.issue).join("；")}`);
-  if (state.suggestions?.length) lines.push(`- 本地建议：${state.suggestions.map((s) => s.productId).join("、")}`);
-  if (state.checkoutUrl) lines.push(`- 交接链接：${state.checkoutUrl}`);
+  const lines = ["## Current run status", "", `- Running: ${status.running ? "yes" : "no"}`];
+  if (!state) { lines.push("- Status: no runs yet"); return lines.join("\n"); }
+  lines.push(`- Status: ${state.status}`);
+  lines.push(`- Step: ${state.step}`);
+  if (state.lastToolCall) lines.push(`- Latest tool: ${state.lastToolCall}`);
+  if (state.lastDecision) lines.push(`- Latest decision: ${state.lastDecision}`);
+  lines.push(`- Cumulative cost: $${state.cumulativeCost?.estimatedUsd?.toFixed?.(6) ?? "0"}`);
+  lines.push(`- Cart: ${(state.cartSnapshot ?? []).length ? JSON.stringify(state.cartSnapshot) : "empty"}`);
+  if (state.dataIssues?.length) lines.push(`- Data issues: ${state.dataIssues.map((item) => item.issue).join("; ")}`);
+  if (state.suggestions?.length) lines.push(`- Local suggestions: ${state.suggestions.map((s) => s.productId).join(", ")}`);
+  if (state.checkoutUrl) lines.push(`- Handoff link: ${state.checkoutUrl}`);
   return lines.join("\n");
 }
 
 function nextStepFor(feedback: PlannerFeedback): string {
   const reason = feedback.reason ?? "";
-  if (reason.includes("域名不在白名单") || reason.includes("站点未授权")) return "站点不在白名单，改用 mock.shop（site=mock.shop）";
-  if (reason.includes("还没有 inspect 核实") || reason.includes("还没有 search/inspect 核实")) return "先 concierge_search + concierge_inspect 核实商品，再 concierge_add_cart";
-  if (reason.includes("已经在购物车")) return "该变体已在购物车，直接 concierge_verify_cart 或 concierge_prepare_checkout";
-  if (reason.includes("超过预算")) return "换一个价格更低的变体或商品，或用 concierge_status 查看预算";
-  if (reason.includes("还没有 verify_cart") || reason.includes("核对不一致")) return "先 concierge_verify_cart 核对购物车，再 concierge_prepare_checkout";
-  if (reason.includes("急停")) return "先由人解除急停再恢复";
-  return "调用 concierge_status 查看当前状态后再决定下一步";
+  if (reason.includes("not allowlisted") || reason.includes("does not allow action")) return "The site is not allowlisted; use mock.shop (site=mock.shop)";
+  if (reason.includes("has not been inspected") || reason.includes("has not been verified by search/inspect")) return "Run concierge_search + concierge_inspect first, then concierge_add_cart";
+  if (reason.includes("already in the cart")) return "The variant is already in the cart; use concierge_verify_cart or concierge_prepare_checkout";
+  if (reason.includes("exceeds budget")) return "Choose a cheaper variant or product, or use concierge_status to inspect the budget";
+  if (reason.includes("has not passed verify_cart") || reason.includes("does not match")) return "Run concierge_verify_cart first, then concierge_prepare_checkout";
+  if (reason.includes("Emergency stop")) return "A person must unlock the emergency stop before resuming";
+  return "Call concierge_status to inspect the current state before deciding the next step";
 }
 
 function compactProduct(item: unknown): unknown {

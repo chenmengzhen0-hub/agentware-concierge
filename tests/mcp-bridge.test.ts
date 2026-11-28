@@ -98,7 +98,7 @@ test("an over-budget add_cart is denied with isError and a non-empty reason", as
   assert.equal(fb.gate, "deny");
   assert.ok(fb.reason.length > 0);
   assert.equal(feedbackToResult(fb).isError, true);
-  assert.match(fb.reason, /超过预算/);
+  assert.match(fb.reason, /exceeds budget/);
 });
 
 test("an action on a non-allowlisted domain stops with isError", async () => {

@@ -19,7 +19,7 @@ import { buildSuggestedAddAction } from "./suggest.ts";
 import { ApiKeyStore, environmentConfig } from "./api-key.ts";
 import { loadPricing } from "./pricing.ts";
 import { loadProviders, presetFor } from "./providers.ts";
-import { rejectConsoleRequest } from "./local-console.ts";
+import { parseStopReport, rejectConsoleRequest } from "./local-console.ts";
 
 const root = process.cwd();
 const runsRoot = process.env.RUNS_ROOT ? join(root, process.env.RUNS_ROOT) : join(root, "runs");
@@ -57,10 +57,10 @@ const service = new ConciergeService({
       const actions: Action[] = addAction
         ? [
             addAction,
-            { type: "verify_cart", site, domain, productId: addAction.productId, reason: "人点加购后回读并严格核对" },
-            { type: "prepare_checkout", site, domain, reason: "加购核对一致后重新取得交接链接" },
+            { type: "verify_cart", site, domain, productId: addAction.productId, reason: "Read back and strictly verify after the person adds the item" },
+            { type: "prepare_checkout", site, domain, reason: "Obtain the handoff link again after the added item matches verification" },
           ]
-        : [{ type: "stop", site, domain, reason: "该建议商品没有可加购的有货变体" }];
+        : [{ type: "stop", site, domain, reason: "The suggested product has no in-stock variant that can be added" }];
       planner = new SuggestedAddPlanner(actions);
     }
     if (request?.recheck && request?.resume) {
@@ -68,8 +68,8 @@ const service = new ConciergeService({
       const site = domain === "abulfit.myshopify.com" ? "AYBL" : domain === "wearetala.myshopify.com" ? "TALA" : "mock.shop";
       // Re-check only re-reads the existing cart and hands back a fresh link; it never builds a new cart.
       planner = new SuggestedAddPlanner([
-        { type: "verify_cart", site, domain, reason: "Re-check cart：人工请求回读购物车核对，不新建购物车" },
-        { type: "prepare_checkout", site, domain, reason: "回读核对一致后重新取得交接链接" },
+        { type: "verify_cart", site, domain, reason: "Re-check cart: a person requested a cart read-back; do not create a new cart" },
+        { type: "prepare_checkout", site, domain, reason: "Obtain the handoff link again after read-back verification matches" },
       ]);
     }
     if (request?.switchTo && request?.resume) {
@@ -80,12 +80,12 @@ const service = new ConciergeService({
       const lineIds = ((request.resume.state?.cartSnapshot ?? []) as Array<{ lineId?: string }>).map((line) => String(line.lineId)).filter(Boolean);
       const actions: Action[] = addAction && lineIds.length
         ? [
-            { type: "remove_cart", site, domain, productId: addAction.productId, lineIds, reason: "人点「Switch to this」：先移除原商品" },
+            { type: "remove_cart", site, domain, productId: addAction.productId, lineIds, reason: "The person clicked Switch to this: remove the original item first" },
             addAction,
-            { type: "verify_cart", site, domain, productId: addAction.productId, reason: "换购后回读并严格核对" },
-            { type: "prepare_checkout", site, domain, reason: "换购核对一致后重新取得交接链接" },
+            { type: "verify_cart", site, domain, productId: addAction.productId, reason: "Read back and strictly verify after switching" },
+            { type: "prepare_checkout", site, domain, reason: "Obtain the handoff link again after the switch matches verification" },
           ]
-        : [{ type: "stop", site, domain, reason: "该选项没有可加购的有货变体，或购物车没有可移除的行" }];
+        : [{ type: "stop", site, domain, reason: "This option has no in-stock variant that can be added, or the cart has no removable line" }];
       planner = new SuggestedAddPlanner(actions);
     }
     const runner: Runner = new Runner({
@@ -109,23 +109,6 @@ const shopPresentation: Record<string, { name: string; homeUrl: string; currency
   "wearetala.myshopify.com": { name: "TALA", homeUrl: "https://wearetala.com", currency: "GBP", capability: "Browse, cart & hand off", productHosts: ["wearetala.com", "wearetala.myshopify.com"], imageHosts: ["wearetala.com", "cdn.shopify.com"] },
   "abulfit.myshopify.com": { name: "AYBL", homeUrl: "https://aybl.com", currency: "GBP", capability: "Browse, cart & hand off", productHosts: ["aybl.com", "abulfit.myshopify.com"], imageHosts: ["aybl.com", "cdn.shopify.com"] },
 };
-
-interface StopReport { step?: number; reason?: string; hardline?: string; latencyMs?: number; uncertain: string[]; cart: unknown[] }
-
-function parseStopReport(text: string): StopReport {
-  const field = (label: string) => text.match(new RegExp(`^- ${label}：(.*)$`, "m"))?.[1]?.trim();
-  const number = (value?: string) => value && /^\d+$/.test(value) ? Number(value) : undefined;
-  const uncertain = field("在途且结果不确定");
-  const cart = field("当前购物车");
-  return {
-    step: number(field("停在步骤")),
-    reason: field("原因"),
-    hardline: field("硬线"),
-    latencyMs: number(field("停止延迟")?.replace(/\s*ms$/i, "")),
-    uncertain: !uncertain || uncertain === "无" ? [] : uncertain.split("、"),
-    cart: !cart || cart === "空" ? [] : (() => { try { return JSON.parse(cart); } catch { return []; } })(),
-  };
-}
 
 /** Gate state for a switch pre-flight: the person's cart with the original line removed. */
 function switchGateState(state: any, profile: { required: string[]; avoided: string[]; currency: string; perItemMax: number; cartMax: number }): GateState {
@@ -214,43 +197,43 @@ const server = createServer(async (request, response) => {
       apiKeys.forget(); await broadcast(); return json(response, 200, { key: apiKeys.status() });
     }
     if (request.method === "POST" && url.pathname === "/api/start") { const body = await readJsonBody(request); const result = await service.startRun({ task: typeof body.task === "string" ? body.task : undefined, mode: body.mode === "real" ? "real" : "mock" }); await broadcast(); return json(response, result.accepted ? 202 : 409, result); }
-    if (request.method === "POST" && url.pathname === "/api/stop") { if (!service.isRunning()) return json(response, 409, { stopped: false, reason: "当前没有运行中的任务" }); await setStop(runsRoot); await broadcast(); return json(response, 202, { stopped: true }); }
+    if (request.method === "POST" && url.pathname === "/api/stop") { if (!service.isRunning()) return json(response, 409, { stopped: false, reason: "No task is currently running" }); await setStop(runsRoot); await broadcast(); return json(response, 202, { stopped: true }); }
     if (request.method === "POST" && url.pathname === "/api/unlock") {
-      if (service.isRunning()) return json(response, 409, { accepted: false, reason: "当前任务尚未停稳" });
-      const latest = await latestRun(); if (!latest.state) return json(response, 404, { accepted: false, reason: "没有可恢复任务" });
+      if (service.isRunning()) return json(response, 409, { accepted: false, reason: "Current task has not stopped yet" });
+      const latest = await latestRun(); if (!latest.state) return json(response, 404, { accepted: false, reason: "No task is available to resume" });
       if (latest.state.status === "stopped") {
         await humanUnlock(runsRoot);
         // This server resumes immediately; the marker exists only for the separate CLI resume path.
         await rm(join(runsRoot, "UNLOCKED"), { force: true });
-      } else if (latest.state.status !== "running") return json(response, 409, { accepted: false, reason: "最近任务不需要恢复" });
+      } else if (latest.state.status !== "running") return json(response, 409, { accepted: false, reason: "Latest task does not need to resume" });
       const result = await service.startRun({ resume: { state: latest.state, runDir: latest.runDir! } }); await broadcast(); return json(response, result.accepted ? 202 : 409, result);
     }
     if (request.method === "POST" && url.pathname === "/api/suggest/add") {
-      if (service.isRunning()) return json(response, 409, { accepted: false, reason: "当前任务尚未停稳" });
+      if (service.isRunning()) return json(response, 409, { accepted: false, reason: "Current task has not stopped yet" });
       const body = await readJsonBody(request);
       const productId = typeof body.productId === "string" ? body.productId : "";
       const latest = await latestRun(); const state = latest.state;
-      if (!state || state.status !== "waiting_for_human") return json(response, 409, { accepted: false, reason: "没有已完成交接、可加购的任务" });
+      if (!state || state.status !== "waiting_for_human") return json(response, 409, { accepted: false, reason: "No handed-off task is available for adding an item" });
       const suggested = (Array.isArray(state.suggestions) ? state.suggestions : []) as Array<{ productId: string }>;
-      if (!suggested.some((item) => item.productId === productId)) return json(response, 400, { accepted: false, reason: "该商品不在建议列表里" });
-      if (!state.observed?.[productId]) return json(response, 400, { accepted: false, reason: "该商品没有已核实的数据" });
+      if (!suggested.some((item) => item.productId === productId)) return json(response, 400, { accepted: false, reason: "Product is not in the suggestion list" });
+      if (!state.observed?.[productId]) return json(response, 400, { accepted: false, reason: "Product has no verified data" });
       const result = await service.startRun({ resume: { state, runDir: latest.runDir! }, addSuggested: { productId } });
       await broadcast(); return json(response, result.accepted ? 202 : 409, result);
     }
     if (request.method === "POST" && url.pathname === "/api/switch") {
-      if (service.isRunning()) return json(response, 409, { accepted: false, reason: "当前任务尚未停稳" });
+      if (service.isRunning()) return json(response, 409, { accepted: false, reason: "Current task has not stopped yet" });
       const body = await readJsonBody(request);
       const productId = typeof body.productId === "string" ? body.productId : "";
       const latest = await latestRun(); const state = latest.state;
-      if (!state || state.status !== "waiting_for_human") return json(response, 409, { accepted: false, reason: "没有已完成交接、可换购的任务" });
+      if (!state || state.status !== "waiting_for_human") return json(response, 409, { accepted: false, reason: "No handed-off task is available for switching items" });
       const options = (Array.isArray(state.recommendation?.options) ? state.recommendation.options : []) as Array<{ productId: string }>;
-      if (!options.some((item) => item.productId === productId)) return json(response, 400, { accepted: false, reason: "该商品不在可换购选项里" });
-      if (!state.observed?.[productId]) return json(response, 400, { accepted: false, reason: "该商品没有已核实的数据" });
+      if (!options.some((item) => item.productId === productId)) return json(response, 400, { accepted: false, reason: "Product is not among the switch options" });
+      if (!state.observed?.[productId]) return json(response, 400, { accepted: false, reason: "Product has no verified data" });
       const domain = state.cartRef?.shop ?? "mock.shop";
       const site = domain === "abulfit.myshopify.com" ? "AYBL" : domain === "wearetala.myshopify.com" ? "TALA" : "mock.shop";
       const profile = domain === "mock.shop" ? loadProfile() : REAL_STORE_PROFILE;
       const addAction = buildSuggestedAddAction(productId, state.observed ?? {}, profile.currency, domain, site, "switch preflight");
-      if (!addAction) return json(response, 400, { accepted: false, reason: "该选项没有可加购的有货变体" });
+      if (!addAction) return json(response, 400, { accepted: false, reason: "Option has no in-stock variant that can be added" });
       // Pre-flight the add through the same Gate the run will use, against the cart with the original
       // line removed. An over-budget / preference-failing switch is rejected here before anything moves.
       const gate = check(addAction, switchGateState(state, profile), loadPolicy());
@@ -259,9 +242,9 @@ const server = createServer(async (request, response) => {
       await broadcast(); return json(response, result.accepted ? 202 : 409, result);
     }
     if (request.method === "POST" && url.pathname === "/api/recheck") {
-      if (service.isRunning()) return json(response, 409, { accepted: false, reason: "当前任务尚未停稳" });
+      if (service.isRunning()) return json(response, 409, { accepted: false, reason: "Current task has not stopped yet" });
       const latest = await latestRun(); const state = latest.state;
-      if (!state || state.status !== "waiting_for_human") return json(response, 409, { accepted: false, reason: "没有可回读的任务" });
+      if (!state || state.status !== "waiting_for_human") return json(response, 409, { accepted: false, reason: "No task is available for read-back" });
       const result = await service.startRun({ resume: { state, runDir: latest.runDir! }, recheck: true });
       await broadcast(); return json(response, result.accepted ? 202 : 409, result);
     }
@@ -269,7 +252,17 @@ const server = createServer(async (request, response) => {
   } catch (error) { json(response, 500, { error: error instanceof Error ? error.message : String(error) }); }
 });
 
-server.listen(port, "127.0.0.1", () => console.log(`购物管家控制台：http://127.0.0.1:${port}（MODEL=${apiKeys.status().model}）`));
+server.on("error", (error: NodeJS.ErrnoException) => {
+  if (error.code === "EADDRINUSE") {
+    const nextPort = port + 1;
+    console.error(`Port ${port} is already in use. Stop the other process or start on another port: PORT=${nextPort} npm start`);
+    console.error(`Windows PowerShell: $env:PORT=${nextPort}; npm start`);
+    process.exitCode = 1;
+    return;
+  }
+  throw error;
+});
+server.listen(port, "127.0.0.1", () => console.log(`Shopping concierge console: http://127.0.0.1:${port} (MODEL=${apiKeys.status().model})`));
 
 async function readJsonBody(request: import("node:http").IncomingMessage): Promise<any> {
   let text = ""; for await (const chunk of request) text += chunk;

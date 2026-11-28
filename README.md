@@ -29,6 +29,8 @@ $env:MODEL="scripted"; npm start
 
 Open http://127.0.0.1:3000 , optionally click **Use Alex's example**, then **Ask concierge**. The page shows the current step, every tool call with its Gate result, the reason for each decision and the cumulative cost. You can close the page; the run keeps going on the server, and reopening the page shows the full timeline.
 
+If port 3000 is already in use, stop the other process or choose another port: `PORT=3001 npm start` on macOS/Linux, or `$env:PORT=3001; npm start` in Windows PowerShell.
+
 ### Try the emergency stop
 
 ```bash

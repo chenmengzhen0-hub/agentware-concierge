@@ -42,7 +42,7 @@ test("cart readback treats official numeric GBP amounts as minor units and reuse
   await adapter.addToCart(expected);
   assert.equal((await adapter.verifyAndRepair(expected)).matches, true);
   assert.deepEqual(await adapter.prepareCheckout(), { checkoutUrl: "https://shop.app/cart/token-secret" });
-  await assert.rejects(() => adapter.addToCart(expected), /只能创建一辆购物车/);
+  await assert.rejects(() => adapter.addToCart(expected), /only one cart/);
 });
 
 test("Shop MCP products keep image and product URL fields from the recorded response shape", async () => {

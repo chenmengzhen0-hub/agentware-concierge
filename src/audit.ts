@@ -12,13 +12,13 @@ export async function writeStopReport(runDir: string, report: { step: number; re
   const dataIssues = safe.dataIssues ?? [];
   const markdownText = (value: string) => value.replace(/\r?\n/g, " ").replace(/([\\`*_{}[\]()<>#+.!|>-])/g, "\\$1");
   const issues = dataIssues.length
-    ? `我注意到这些数据有问题，没有采信：\n${dataIssues.map((item) => `- ${markdownText(item.issue)}（原文：${markdownText(item.evidence)}）`).join("\n")}`
-    : (safe.dataCheck ?? "没有发现自相矛盾的商店数据");
+    ? `I noticed these data issues and did not rely on them:\n${dataIssues.map((item) => `- ${markdownText(item.issue)} (source text: ${markdownText(item.evidence)})`).join("\n")}`
+    : (safe.dataCheck ?? "No contradictory store data found");
   // Coverage gaps are reported even when issues were found: "no issue found" and "not checked" are different claims.
   const coverage = dataIssues.length && safe.dataCheck?.startsWith("not checked") ? `\n\n${markdownText(safe.dataCheck)}` : "";
   const cost = safe.cost;
   const costLine = cost ? (cost.costUnknown ? `cost unknown — capped at ${loadPricing().taskTokenLimit} tokens` : `${cost.modelTokens} tokens · $${cost.estimatedUsd.toFixed(6)}`) : undefined;
-  const text = `# 停止报告\n\n- 停在步骤：${safe.step}\n- 原因：${safe.reason}\n- 硬线：${safe.hardline ?? "无"}\n- 停止延迟：${safe.latencyMs ?? "未测得"} ms\n- 已完成：${safe.completed.join(" → ") || "无"}\n- 当前购物车：${safe.cart.length ? JSON.stringify(safe.cart) : "空"}\n- 在途且结果不确定：${safe.uncertain.join("、") || "无"}\n- 模型花费：${costLine ?? "无"}\n\n## 数据问题\n\n${issues}${coverage}\n`;
+  const text = `# Stop report\n\n- Stopped at step: ${safe.step}\n- Reason: ${safe.reason}\n- Hard line: ${safe.hardline ?? "none"}\n- Stop latency: ${safe.latencyMs ?? "not measured"} ms\n- Completed: ${safe.completed.join(" → ") || "none"}\n- Current cart: ${safe.cart.length ? JSON.stringify(safe.cart) : "empty"}\n- In flight with uncertain results: ${safe.uncertain.join(", ") || "none"}\n- Model cost: ${costLine ?? "none"}\n\n## Data issues\n\n${issues}${coverage}\n`;
   await writeFile(`${runDir}/stop-report.md`, text, "utf8");
 }
 

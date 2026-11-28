@@ -26,7 +26,7 @@ test("two invalid model tool calls switch to the fixed planner without retrying 
   const action = await planner.next([]);
   assert.equal(calls, 2);
   assert.equal(action?.type, "search");
-  assert.match(planner.takeNotice() ?? "", /已切换固定流程/);
+  assert.match(planner.takeNotice() ?? "", /Switched to the fixed flow/);
 });
 
 test("the model can never emit the human-only remove_cart action (no self-switch)", async () => {
@@ -35,7 +35,7 @@ test("the model can never emit the human-only remove_cart action (no self-switch
   const action = await planner.next([]);
   assert.equal(calls, 2);
   assert.equal(action?.type, "search");
-  assert.match(planner.takeNotice() ?? "", /已切换固定流程/);
+  assert.match(planner.takeNotice() ?? "", /Switched to the fixed flow/);
 });
 
 test("third-party prompt injection stays delimited and an unsafe tool call is rejected", async () => {

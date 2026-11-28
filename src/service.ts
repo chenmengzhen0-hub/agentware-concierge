@@ -9,7 +9,7 @@ export class ConciergeService {
   private active?: Promise<unknown>;
   constructor(private options: ServiceOptions) {}
   async startRun(request?: StartRequest): Promise<{ accepted: true; runDir: string } | { accepted: false; reason: string }> {
-    if (this.active) return { accepted: false, reason: "已有任务正在运行" };
+    if (this.active) return { accepted: false, reason: "A task is already running" };
     const runner = this.options.runFactory(request);
     this.active = runner.run().catch((error) => ({ status: "stopped", error: error instanceof Error ? error.message : String(error) })).finally(() => { this.active = undefined; });
     return { accepted: true, runDir: runner.runDir };

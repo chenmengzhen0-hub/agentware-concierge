@@ -41,7 +41,7 @@ test("verify repair marks its mutation before removing or re-adding", async () =
 
 test("out-of-stock target variant is never added", async () => {
   const adapter = MockShopAdapter.forTest({ inventoryAvailable: false });
-  await assert.rejects(() => adapter.addToCart(expected), /库存/);
+  await assert.rejects(() => adapter.addToCart(expected), /out of stock/);
   assert.equal((await adapter.readCart()).length, 0);
 });
 

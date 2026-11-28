@@ -102,25 +102,24 @@ async function loadShops() {
 
 // The Gate and runner log their fixed reasons in Chinese; show the person the real reason in English.
 const REASON_PATTERNS = [
-  [/急停/, () => "you pressed Emergency stop"],
-  [/核实信息里找不到必须项 (.+?)（/, (m) => `the product data doesn't show ${m[1]}`],
-  [/必须项 (.+?) 证据不足：(.+)/, (m) => `the product data doesn't clearly show ${m[1]}: ${m[2]}`],
-  [/包含避开项 (.+)/, (m) => `it's marked "${m[1]}", which you avoid`],
-  [/单件价格 ([\d.]+) 超过预算 ([\d.]+)/, (m) => `its price ${m[1]} is over your ${m[2]} per-item budget`],
-  [/购物车总额超过预算/, () => "the cart total would go over your budget"],
-  [/无库存/, () => "that size is out of stock"],
-  [/已经在购物车/, () => "it's already in your cart"],
-  [/还没有 (inspect|search\/inspect) 核实/, () => "I hadn't checked that product's details yet"],
-  [/价格与核实结果不符/, () => "the price didn't match what the shop showed"],
-  [/所有候选都不满足|没有候选同时满足/, () => "none of the items I checked met all your must-haves"],
-  [/没有候选/, () => "the shop had no matching items"],
-  [/购物车核对不一致/, () => "the cart read back from the shop didn't match what I added"],
-  [/交接链接指向/, () => "the checkout link pointed outside the shop's own domain"],
-  [/商店页面要求/, () => "the shop asked for login, verification, personal details or payment"],
-  [/计划已结束，但没有完成结账交接/, () => "I ran out of steps before reaching a checkout handoff"],
-  [/总步数超过上限/, () => "it reached the 60-step safety limit"],
-  [/花费.*超过上限/, () => "it reached the spending limit for one task"],
-  [/没有加上（/, () => "that item couldn't be added; your cart is unchanged"],
+  [/Emergency stop/, () => "you pressed Emergency stop"],
+  [/Insufficient evidence for required term (.+?):/, (m) => `the product data doesn't clearly show ${m[1]}`],
+  [/Contains avoided term (.+)/, (m) => `it's marked "${m[1]}", which you avoid`],
+  [/Item price ([\d.]+) exceeds budget ([\d.]+)/, (m) => `its price ${m[1]} is over your ${m[2]} per-item budget`],
+  [/Cart total exceeds budget/, () => "the cart total would go over your budget"],
+  [/out of stock/, () => "that size is out of stock"],
+  [/already in the cart/, () => "it's already in your cart"],
+  [/has not been (inspected|verified by search\/inspect)/, () => "I hadn't checked that product's details yet"],
+  [/Price does not match the verified result/, () => "the price didn't match what the shop showed"],
+  [/No candidate meets/, () => "none of the items I checked met all your must-haves"],
+  [/No candidates/, () => "the shop had no matching items"],
+  [/Cart verification mismatch|Cart does not match/, () => "the cart read back from the shop didn't match what I added"],
+  [/Handoff link points to/, () => "the checkout link pointed outside the shop's own domain"],
+  [/The store page requires/, () => "the shop asked for login, verification, personal details or payment"],
+  [/Plan ended without completing checkout handoff/, () => "I ran out of steps before reaching a checkout handoff"],
+  [/Total steps exceeded the limit/, () => "it reached the 60-step safety limit"],
+  [/cost.*exceeding the .* limit/, () => "it reached the spending limit for one task"],
+  [/Item was not added/, () => "that item couldn't be added; your cart is unchanged"],
 ];
 function englishReason(value, fallback) {
   const text = String(value || "");
@@ -140,7 +139,7 @@ function sentence(entry, products = new Map()) {
     const variant = products.get(p.productId)?.variants?.find((v) => v.id === p.variantId)?.title;
     return `Added ${productName}${variant ? ` (${variant})` : ""}, ${money(p.currency, p.unitPrice)}, to your cart.`;
   }
-  if (entry.action === "verify_cart") return /一致|match/i.test(entry.adapterSummary || "") ? "Re-read the cart from the shop: it matches." : `The cart did not match: ${entry.adapterSummary || entry.reason}.`;
+  if (entry.action === "verify_cart") return /^(Cart matches strict verification|Cart is empty and verified)$/.test(entry.adapterSummary || "") ? "Re-read the cart from the shop: it matches." : `The cart did not match: ${entry.adapterSummary || entry.reason}.`;
   if (entry.action === "flag_data_issue") return `I don't trust this listing: ${englishReason(entry.reason, "the product data conflicts")}.`;
   if (entry.action === "suggest_item") return `Suggested something she might also need: ${englishReason(entry.reason, "a related item")}.`;
   if (entry.action === "prepare_checkout") return "Everything is checked. The shop's handoff link is ready for you.";

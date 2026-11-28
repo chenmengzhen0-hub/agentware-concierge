@@ -20,7 +20,7 @@ export function suggestedVariant(product: ObservedProduct | undefined, currency:
  * Build the add_cart action a human "Add to cart" click triggers. The Gate still runs the full
  * budget / preference / duplicate-variant checks afterwards, so this only pre-selects a variant.
  */
-export function buildSuggestedAddAction(productId: string, observed: Record<string, ObservedProduct>, currency: string, domain = "mock.shop", site: SiteName = "mock.shop", reason = "人从「你可能还会用到」点加购"): AddCartAction | undefined {
+export function buildSuggestedAddAction(productId: string, observed: Record<string, ObservedProduct>, currency: string, domain = "mock.shop", site: SiteName = "mock.shop", reason = "Person added an item from You might also use"): AddCartAction | undefined {
   const variant = suggestedVariant(observed[productId], currency);
   if (!variant) return undefined;
   return {
