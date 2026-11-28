@@ -8,7 +8,7 @@ import { conciergeNotes, type ConciergeNotes } from "./concierge-notes.ts";
 import { CostTracker } from "./cost.ts";
 import { check, excerptsOf, handoffAllowed, PAGE_HARDLINES, type GatePolicy, type GateState, type ObservedProduct } from "./gate.ts";
 import type { Planner, PlannerFeedback } from "./planner.ts";
-import { calculateDeepSeekCost, loadPricing } from "./pricing.ts";
+import { calculateDeepSeekCost, loadPricing, type ModelUsage } from "./pricing.ts";
 import { buildRecommendation, type Recommendation } from "./recommendation.ts";
 import type { Review } from "./reviews.ts";
 import { StopController } from "./stop.ts";
@@ -115,7 +115,41 @@ export class Runner {
         if (action.type === "stop") { await this.record(action, "allow", action.reason, "planner 主动停止", 0, 0, modelTokens, modelUsd); await this.halt(action.reason); break; }
         if (action.type === "flag_data_issue") {
           const issue: DataIssue = { site: action.site, productId: action.productId, issue: action.issue, evidence: action.evidence };
-          const result = { summary: "已在本地记录数据问题；没有访问或发送给商店", data: issue, apiCalls: 0, estimatedUsd: 0 };
+          // Independent second look: re-check the claim against the observed shop text before trusting it.
+          const verifier = this.options.planner.verifyDataIssue;
+          let confirmed: boolean | undefined;
+          let why = "";
+          if (verifier) {
+            const context = (this.gateState.observedText ?? []).join("\n").slice(-12000);
+            let verification: { confirmed: boolean; why: string; usage?: ModelUsage } | undefined;
+            try {
+              verification = await this.stop.runTracked("DS 数据核验请求（取消后可能仍计费，金额不确定）", true, (signal) => verifier.call(this.options.planner, { issue: action.issue, evidence: action.evidence, context }, signal));
+              if (verification?.usage) {
+                const priced = calculateDeepSeekCost(verification.usage);
+                this.state.cumulativeCost = this.cost.add({ modelTokens: priced.totalTokens, upstreamApiCalls: 1, estimatedUsd: priced.usd });
+                this.peakReserveUsd += calculateDeepSeekCost(verification.usage, new Date(), loadPricing(), true).usd;
+              }
+            } catch { verification = undefined; }
+            confirmed = verification?.confirmed;
+            why = verification?.why ?? "";
+            if (this.peakReserveUsd > loadPricing().taskLimitUsd) {
+              const reason = `H6：任务模型花费（含数据核验）按高峰价预留 $${this.peakReserveUsd.toFixed(6)}，超过上限 $${loadPricing().taskLimitUsd.toFixed(2)}`;
+              await this.record(action, "stop", reason, "未执行", 0, 0, modelTokens, modelUsd);
+              await this.halt(reason, "H6");
+              break;
+            }
+          }
+          if (verifier && confirmed !== true) {
+            // Prefer a missed flag over a false one: a rejected or failed check never becomes a data issue.
+            const reason = confirmed === false ? `核验未通过：${why || "验证器未给出理由"}` : "核验失败";
+            await this.record(action, "deny", reason, "未执行", 0, 0, modelTokens, modelUsd);
+            this.feedback.push({ action, gate: "deny", reason });
+            this.state.lastDecision = reason;
+            console.log(`${this.state.step} | flag_data_issue | deny | ${reason} | 累计 $${this.cost.snapshot().estimatedUsd.toFixed(6)}`);
+            await this.checkpoint(); continue;
+          }
+          const summary = why ? `已在本地记录数据问题（核验通过：${why}）；没有访问或发送给商店` : "已在本地记录数据问题；没有访问或发送给商店";
+          const result = { summary, data: issue, apiCalls: 0, estimatedUsd: 0 };
           this.state.dataIssues.push(issue);
           this.gateState.dataIssues = [...(this.gateState.dataIssues ?? []), { productId: action.productId, evidence: action.evidence }];
           this.feedback.push({ action, gate: "allow", reason: action.reason, result });

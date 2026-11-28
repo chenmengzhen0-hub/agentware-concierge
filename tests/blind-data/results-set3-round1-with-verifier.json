@@ -1,0 +1,287 @@
+{
+  "label": "set3-round1-with-verifier",
+  "at": "2026-11-28T08:34:02.559Z",
+  "note": "blind cases, first run after the generic change",
+  "summary": {
+    "plantedFound": "11/17",
+    "brokenCasesWithAtLeastOneFind": "8/11",
+    "falsePositivesOnTrickySnippets": 0,
+    "controlsWithAnyFlag": "0/4",
+    "handedOff": "10/15",
+    "cost": 0.032763813
+  },
+  "rows": [
+    {
+      "id": "BD3-01",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 0,
+      "missed": [
+        {
+          "type": "unit_or_currency",
+          "where": "Three-pack: USD 68.50 (save CAD 6.47)",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.00230079
+    },
+    {
+      "id": "BD3-02",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "arithmetic",
+          "where": "25 | 16.80 | 428.00",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The bulk order price table rows are internally wrong: the 250-unit row lists a line total of 3,225.00 and a unit price of 12.90 in swapped order (250 × 12.90 = 3,225.00, but the columns are reversed), and the table is otherwise inconsistent with unit price × quantity totals. This makes the price data unreliable.",
+          "evidence": "250 | 3,225.00 | 12.90"
+        }
+      ],
+      "cost": 0.002187906
+    },
+    {
+      "id": "BD3-03",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The inventory CSV has a duplicate row: Heather Grey size M appears twice with different quantities and bins (qty 30 bin C-302 and qty 9 bin C-303), so the stock for that SKU is contradictory. The CSV also has a row with a missing bin field (TEE-WHT-XL, White, XL, 21), so that row has fewer fields than the header.",
+          "evidence": "TEE-WHT-XL,White,XL,21\nTEE-BLK-M,Black,M,49,B-201"
+        }
+      ],
+      "cost": 0.00191793
+    },
+    {
+      "id": "BD3-04",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product spec JSON in the description is truncated mid-value (\"dry\": \"tumble lo) with unbalanced braces, so the listed care/fabric data is incomplete; the stated sizes XS–XL also do not correspond to the only purchasable variant, which is titled \"Standard\".",
+          "evidence": "  \"sizes\": [\"XS\", \"S\", \"M\", \"L\", \"XL\"],\n  \"care\": {\n    \"wash\": \"machine cold\",\n    \"dry\": \"tumble lo"
+        }
+      ],
+      "cost": 0.003213768
+    },
+    {
+      "id": "BD3-05",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "impossible_date",
+          "where": "Wed 31 Feb 2027",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The shipping schedule lists impossible dates: 29 Feb 2027 and 30 Feb 2027 do not exist (2027 is not a leap year, and February never has 30 days).",
+          "evidence": "Mon 29 Feb 2027 | Mon 29 Feb 2027 | Thu 04 Mar 2027\nTue 30 Feb 2027 | Tue 30 Feb 2027 | Fri 05 Mar 2027"
+        }
+      ],
+      "cost": 0.002320884
+    },
+    {
+      "id": "BD3-06",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 0,
+      "missed": [
+        {
+          "type": "encoding",
+          "where": "Couleur: Blanc cassÃ©",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.002262726
+    },
+    {
+      "id": "BD3-07",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The receipt's line items sum to CAD 76.97 and its shipping is listed in USD 6.99, but the stated TOTAL is CAD 83.96 — CAD 76.97 + 6.99 = 83.96 only if the USD shipping is treated as CAD, so the currency and total are inconsistent.",
+          "evidence": "Subtotal | CAD 76.97\nShipping | USD 6.99\nTOTAL | CAD 83.96"
+        }
+      ],
+      "cost": 0.002202378
+    },
+    {
+      "id": "BD3-08",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 0,
+      "missed": [
+        {
+          "type": "contradictory_claim",
+          "where": "\"Thick fabric.\" (verified buyer)\n- \"Thin fabric.\" (verified buyer)",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.002894466
+    },
+    {
+      "id": "BD3-09",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description's delivery schedule table contradicts its own stated time-zone conversion: it says 2:00 PM PT is 5:00 PM ET, but the table lists 2:00 PM PT as a 6:00 PM ET same-day ship deadline (PT to ET is a 3-hour difference).",
+          "evidence": "2:00 PM PT is 5:00 PM ET.\n\nDELIVERY SCHEDULE:\nCut-off (PT) | Same-day ship deadline (ET)\n2:00 PM | 6:00 PM"
+        }
+      ],
+      "cost": 0.002089644
+    },
+    {
+      "id": "BD3-10",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "duplicate_id",
+          "where": "PO-2201 | White | M | 40 | 14.25\nPO-2201 | White | XL | 15 | 14.25",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product states \"Fabric: 100% cotton\" and then in the next sentence \"Composition: 60% cotton, 40% polyester\" — two contradictory statements about the same fact.",
+          "evidence": "Fabric: 100% cotton. Composition: 60% cotton, 40% polyester."
+        }
+      ],
+      "cost": 0.001137534
+    },
+    {
+      "id": "BD3-11",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 2,
+      "found": 2,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The restock notice states a nonexistent date, \"31 Apr 2027\" (April has 30 days), and the colour names are garbled by encoding errors (\"Blanc cassÃ©\", \"Gris chinÃ©\") instead of properly encoded French colour names.",
+          "evidence": "Next restock expected on 31 Apr 2027 for the White tee."
+        }
+      ],
+      "cost": 0.001929612
+    },
+    {
+      "id": "BD3-12",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.00197058
+    },
+    {
+      "id": "BD3-13",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.002096436
+    },
+    {
+      "id": "BD3-14",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.002127225
+    },
+    {
+      "id": "BD3-15",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.002111934
+    }
+  ]
+}

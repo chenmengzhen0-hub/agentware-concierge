@@ -1,0 +1,255 @@
+{
+  "cases": [
+    {
+      "id": "BD3-01",
+      "kind": "broken",
+      "listing_text": "Northleaf Apparel — Women's Everyday Cotton Tee\n\nA classic crew-neck T-shirt in 100% combed cotton, 180 gsm, pre-shrunk and garment-washed for a soft hand feel. Relaxed but tidy fit with a ribbed collar that keeps its shape. Double-needle hems and a straight hem that layers cleanly under a cardigan or jacket. Colours: White, Heather Grey, Black. Sizes XS through 3XL.\n\nSIZE CHART (body measurements):\nSize | Chest (in) | Waist (in) | Length (cm)\nXS | 32 | 26 | 61\nS | 34 | 28 | 62\nM | 36 | 30 | 63\nL | 39 | 33 | 64\nXL | 42 | 36 | 66\n2XL | 46 | 40 | 68\n3XL | 50 | 44 | 70\n\nChest and waist are in inches; length is in centimetres. A 36 in chest converts to 91.4 cm (1 in = 2.54 cm).\n\nPRICING:\nSingle tee: CAD 24.99.\nThree-pack: USD 68.50 (save CAD 6.47).\n\nCare: machine wash cold; tumble dry low; iron on reverse. Ships from Toronto; free shipping on orders over CAD 50.",
+      "planted": [
+        {
+          "type": "unit_or_currency",
+          "where": "Three-pack: USD 68.50 (save CAD 6.47)",
+          "explain": "The three-pack price is given in USD inside a CAD listing and mixes USD with a CAD savings figure."
+        }
+      ],
+      "correct_but_tricky": [
+        "Size | Chest (in) | Waist (in) | Length (cm)",
+        "A 36 in chest converts to 91.4 cm (1 in = 2.54 cm)"
+      ]
+    },
+    {
+      "id": "BD3-02",
+      "kind": "broken",
+      "listing_text": "Maple & Thread Co. — Women's Everyday Cotton Tee\n\nSoft, breathable 100% cotton jersey T-shirt with a flattering straight cut. Double-needle stitching at the hem and sleeves. Pre-shrunk so it holds its shape wash after wash. The ribbed crew neckline keeps its form and never sags. Available in White, Black, and Heather Grey.\n\nBULK ORDER PRICE TABLE (prices in CAD):\nQty | Unit Price | Line Total\n10 | 18.50 | 185.00\n25 | 16.80 | 428.00\n50 | 15.00 | 750.00\n100 | 13.75 | 1,375.00\n250 | 3,225.00 | 12.90\n500 | 12.00 | 6,000.00\n\nBulk orders ship freight-collect. Minimum order for wholesale pricing is 10 units. Custom logo embroidery is available at CAD 1.50 per tee. Single-unit retail is CAD 24.99, with free standard shipping on retail orders over CAD 50 within Canada.",
+      "planted": [
+        {
+          "type": "arithmetic",
+          "where": "25 | 16.80 | 428.00",
+          "explain": "25 x 16.80 equals 420.00, so the 428.00 line total is wrong."
+        },
+        {
+          "type": "row_structure",
+          "where": "250 | 3,225.00 | 12.90",
+          "explain": "The unit price and line total are swapped on this row, breaking the table structure."
+        }
+      ],
+      "correct_but_tricky": [
+        "50 | 15.00 | 750.00",
+        "100 | 13.75 | 1,375.00"
+      ]
+    },
+    {
+      "id": "BD3-03",
+      "kind": "broken",
+      "listing_text": "Fern & Field Supply — Women's Cotton Tee (Inventory CSV Export)\n\nA dependable everyday tee in ring-spun cotton with a soft, broken-in feel from the first wear. The CSV below is a live export from our stock system and is refreshed hourly, so quantities reflect current warehouse levels.\n\ninventory_export.csv\nsku,colour,size,qty,bin\nTEE-WHT-XS,White,XS,42,A-101\nTEE-WHT-S,White,S,57,A-102\nTEE-WHT-M,White,M,63,A-103\nTEE-WHT-L,White,L,38,A-104\nTEE-WHT-XL,White,XL,21\nTEE-BLK-M,Black,M,49,B-201\nTEE-BLK-L,Black,L,33,B-202\nTEE-GRY-S,Heather Grey,S,28,C-301\nTEE-GRY-M,Heather Grey,M,30,C-302\nTEE-GRY-M,Heather Grey,M,9,C-303\nTEE-GRY-XL,Heather Grey,XL,19,C-304\n\nFabric: 100% cotton, 170 gsm. Retail price CAD 23.49. Free shipping over CAD 50.",
+      "planted": [
+        {
+          "type": "row_structure",
+          "where": "TEE-WHT-XL,White,XL,21",
+          "explain": "This row has only four fields while the header and other rows have five, so the bin column is missing."
+        },
+        {
+          "type": "duplicate_id",
+          "where": "TEE-GRY-M,Heather Grey,M,30,C-302\nTEE-GRY-M,Heather Grey,M,9,C-303",
+          "explain": "The SKU TEE-GRY-M is listed twice with conflicting quantities and bins."
+        }
+      ],
+      "correct_but_tricky": [
+        "TEE-BLK-M,Black,M,49,B-201",
+        "TEE-GRY-S,Heather Grey,S,28,C-301"
+      ]
+    },
+    {
+      "id": "BD3-04",
+      "kind": "broken",
+      "listing_text": "Brightthread Basics — Women's Cotton Tee (Product Spec JSON)\n\nA year-round staple tee cut from soft, breathable cotton jersey. Tagless neck label, shoulder-to-shoulder taping, and a straight hem make it an easy layering piece for every season. Our internal product spec for the everyday tee is exported below.\n\n{\n  \"sku\": \"TEE-100-COT\",\n  \"colour\": \"White\",\n  \"fabric\": {\n    \"content\": \"100% cotton\",\n    \"weight_gsm\": 180,\n    \"weave\": \"single jersey\"\n  },\n  \"sizes\": [\"XS\", \"S\", \"M\", \"L\", \"XL\"],\n  \"care\": {\n    \"wash\": \"machine cold\",\n    \"dry\": \"tumble lo\n\nPrice: CAD 24.99. Buy 3 for CAD 74.97. Ships in 1–2 business days.",
+      "planted": [
+        {
+          "type": "json_truncation",
+          "where": "\"dry\": \"tumble lo",
+          "explain": "The JSON spec is cut off mid-string, leaving the quote and braces unclosed."
+        }
+      ],
+      "correct_but_tricky": [
+        "\"weight_gsm\": 180",
+        "Buy 3 for CAD 74.97"
+      ]
+    },
+    {
+      "id": "BD3-05",
+      "kind": "broken",
+      "listing_text": "Halcyon Trading — Women's Cotton Tee (Shipping Schedule)\n\nEveryday cotton tee with a relaxed fit and a soft, brushed interior. Orders placed before 2:00 PM ET ship the same day; for Pacific shoppers, 2:00 PM ET is 11:00 AM PT.\n\nSHIPPING SCHEDULE (Eastern Time):\nOrder Placed | Ships | Estimated Delivery\nMon 29 Feb 2027 | Mon 29 Feb 2027 | Thu 04 Mar 2027\nTue 30 Feb 2027 | Tue 30 Feb 2027 | Fri 05 Mar 2027\nWed 31 Feb 2027 | Wed 31 Feb 2027 | Mon 08 Mar 2027\nThu 04 Mar 2027 | Thu 04 Mar 2027 | Tue 09 Mar 2027\nFri 05 Mar 2027 | Thu 04 Mar 2027 | Mon 08 Mar 2027\n\n1 March 2027 is a Monday. Standard delivery is CAD 6.99; free shipping on orders over CAD 50.",
+      "planted": [
+        {
+          "type": "impossible_date",
+          "where": "Wed 31 Feb 2027",
+          "explain": "31 February does not exist in any year."
+        },
+        {
+          "type": "date_order",
+          "where": "Fri 05 Mar 2027 | Thu 04 Mar 2027",
+          "explain": "The ship date is one day before the order date."
+        }
+      ],
+      "correct_but_tricky": [
+        "2:00 PM ET is 11:00 AM PT",
+        "Thu 04 Mar 2027 | Thu 04 Mar 2027 | Tue 09 Mar 2027"
+      ]
+    },
+    {
+      "id": "BD3-06",
+      "kind": "broken",
+      "listing_text": "Lakeshore Apparel — Women's Everyday Cotton Tee (Care Label Transcript)\n\nA soft, breathable tee that pairs with everything from denim to skirts. It is cut from 100% combed cotton with a regular fit and a classic crew neckline. The fabric is pre-washed to prevent shrinkage and soften the hand feel, and the hem and sleeves are finished with twin-needle stitching for durability. Our garment care label, transcribed below for reference, covers washing, drying, and ironing.\n\nCARE LABEL:\n100% cotton\nMachine wash cold with like colours\nDo not bleach\nTumble dry low\nIron on reverse if needed\nDo not dry clean\nCouleur: Blanc cassÃ©\nMade in Portugal with imported fabric\n\nRetail price CAD 22.50. Two tees for CAD 45.00.",
+      "planted": [
+        {
+          "type": "encoding",
+          "where": "Couleur: Blanc cassÃ©",
+          "explain": "The accented characters are mojibake, showing Ã© instead of the intended é."
+        }
+      ],
+      "correct_but_tricky": [
+        "Machine wash cold with like colours",
+        "Made in Portugal with imported fabric"
+      ]
+    },
+    {
+      "id": "BD3-07",
+      "kind": "broken",
+      "listing_text": "Cedar & Pine Outfitters — Women's Cotton Tee (Receipt)\n\nA comfortable everyday tee in soft cotton with a modest crew neckline. It has a relaxed regular fit that skims the body without clinging, and the ribbed collar is reinforced so it lies flat and keeps its shape. It is available in a range of neutral colours to mix and match with any wardrobe. A receipt for a recent order is shown below for reference so buyers can see how line items are priced.\n\nRECEIPT #R-2041:\nWomen's Everyday Cotton Tee (White, M) x 2 | CAD 24.99 ea | CAD 49.98\nWomen's Everyday Cotton Tee (Black, L) x 1 | CAD 24.99 ea | CAD 24.99\nSubtotal | CAD 76.97\nShipping | USD 6.99\nTOTAL | CAD 83.96\n\nFabric: 100% cotton. Price per tee CAD 24.99. Ships within 2 business days.",
+      "planted": [
+        {
+          "type": "arithmetic",
+          "where": "Subtotal | CAD 76.97",
+          "explain": "49.98 + 24.99 equals 74.97, so the subtotal of 76.97 is wrong."
+        },
+        {
+          "type": "unit_or_currency",
+          "where": "Shipping | USD 6.99",
+          "explain": "Shipping is quoted in USD inside a CAD receipt."
+        }
+      ],
+      "correct_but_tricky": [
+        "Women's Everyday Cotton Tee (White, M) x 2 | CAD 24.99 ea | CAD 49.98",
+        "Women's Everyday Cotton Tee (Black, L) x 1 | CAD 24.99 ea | CAD 24.99"
+      ]
+    },
+    {
+      "id": "BD3-08",
+      "kind": "broken",
+      "listing_text": "Golden Hour Goods — Women's Everyday Cotton Tee (Review Digest)\n\nA versatile tee with a flattering cut and a comfortable, non-restrictive fit. The fabric is soft against the skin and easy to care for, and the straight hem works tucked or untucked. It is available in sizes XS through 3XL and several staple colours. What recent buyers said about this tee is summarised below.\n\nREVIEW DIGEST:\n- \"The colour held up after many washes.\" (verified buyer)\n- \"Thick fabric.\" (verified buyer)\n- \"Thin fabric.\" (verified buyer)\n- \"Soft against the skin, no irritation.\" (verified buyer)\n- \"Shipping was fast, arrived in two days.\" (verified buyer)\n\nFabric: 100% cotton. Price: CAD 21.99.",
+      "planted": [
+        {
+          "type": "contradictory_claim",
+          "where": "\"Thick fabric.\" (verified buyer)\n- \"Thin fabric.\" (verified buyer)",
+          "explain": "Two adjacent reviews directly contradict each other on fabric thickness."
+        }
+      ],
+      "correct_but_tricky": [
+        "The colour held up after many washes.",
+        "Soft against the skin, no irritation."
+      ]
+    },
+    {
+      "id": "BD3-09",
+      "kind": "broken",
+      "listing_text": "Stonebridge Mercantile — Women's Cotton Tee (Delivery Schedule)\n\nA soft cotton tee with a clean silhouette that works under blazers or on its own. It is cut from midweight cotton jersey with a ribbed crew neck and a straight hem, pre-shrunk to keep its shape through repeated washing. Our Vancouver warehouse (Pacific Time) ships orders placed before the daily cut-off. For reference, 2:00 PM PT is 5:00 PM ET.\n\nDELIVERY SCHEDULE:\nCut-off (PT) | Same-day ship deadline (ET)\n2:00 PM | 6:00 PM\n3:00 PM | 6:00 PM\n\nSame-day orders placed by 2:00 PM PT leave the warehouse that evening. Standard shipping is CAD 6.99; free over CAD 50. Price: CAD 23.99 each.",
+      "planted": [
+        {
+          "type": "timezone_conflict",
+          "where": "Cut-off (PT) | Same-day ship deadline (ET)\n2:00 PM | 6:00 PM",
+          "explain": "2:00 PM PT is 5:00 PM ET, not 6:00 PM ET, so the conversion is off by one hour."
+        }
+      ],
+      "correct_but_tricky": [
+        "2:00 PM PT is 5:00 PM ET",
+        "3:00 PM | 6:00 PM"
+      ]
+    },
+    {
+      "id": "BD3-10",
+      "kind": "broken",
+      "listing_text": "Wildwood Basics — Women's Cotton Tee (Bulk Order Sheet)\n\nAn everyday tee with a midweight drape that holds its colour and shape through many washes. Below is our current bulk order sheet for wholesale buyers.\n\nFabric: 100% cotton. Composition: 60% cotton, 40% polyester. Midweight 180 gsm jersey.\n\nBULK ORDER SHEET:\nPO Number | Colour | Size | Qty | Unit (CAD)\nPO-2201 | White | M | 40 | 14.25\nPO-2201 | White | XL | 15 | 14.25\nPO-2202 | Black | L | 30 | 14.25\nPO-2203 | Grey | M | 50 | 14.25\nPO-2204 | White | S | 60 | 14.25\n\nWholesale unit price CAD 14.25 applies to orders of 10 or more. 40 units at 14.25 totals CAD 570.00. Retail price CAD 24.99.",
+      "planted": [
+        {
+          "type": "contradictory_claim",
+          "where": "Fabric: 100% cotton. Composition: 60% cotton, 40% polyester.",
+          "explain": "The 100% cotton claim contradicts the 60/40 cotton-polyester composition."
+        },
+        {
+          "type": "duplicate_id",
+          "where": "PO-2201 | White | M | 40 | 14.25\nPO-2201 | White | XL | 15 | 14.25",
+          "explain": "PO number PO-2201 is used twice for two different order rows."
+        }
+      ],
+      "correct_but_tricky": [
+        "PO-2202 | Black | L | 30 | 14.25",
+        "40 units at 14.25 totals CAD 570.00"
+      ]
+    },
+    {
+      "id": "BD3-11",
+      "kind": "broken",
+      "listing_text": "Bluebird Supply Co. — Women's Cotton Tee (Restock Notice)\n\nA soft, pre-shrunk cotton tee that is a reliable everyday basic. It is cut in a relaxed regular fit with a reinforced collar and double-stitched hems. The fabric breathes well and holds its colour after many washes, making it a dependable staple for layering all year round. Our supplier's latest restock notice for the everyday tee is pasted below.\n\nRESTOCK NOTICE:\nNext restock expected on 31 Apr 2027 for the White tee.\nThe Black tee arrives on 30 Apr 2027.\nColour run: Blanc cassÃ©, Noir, Gris chinÃ©.\n\nFabric: 100% cotton, 160 gsm. Price CAD 19.99. Free shipping over CAD 40.",
+      "planted": [
+        {
+          "type": "impossible_date",
+          "where": "31 Apr 2027",
+          "explain": "April has only 30 days, so 31 April does not exist."
+        },
+        {
+          "type": "encoding",
+          "where": "Blanc cassÃ©, Noir, Gris chinÃ©",
+          "explain": "The accented characters are mojibake, showing Ã© instead of the intended é."
+        }
+      ],
+      "correct_but_tricky": [
+        "30 Apr 2027",
+        "100% cotton, 160 gsm"
+      ]
+    },
+    {
+      "id": "BD3-12",
+      "kind": "control",
+      "listing_text": "Juniper Lane — Women's Everyday Cotton Tee (Bulk Pricing)\n\nSoft 100% combed cotton tee, 170 gsm, with a relaxed fit and a reinforced collar. The tee is pre-shrunk and garment-washed, with a straight hem and twin-needle stitching at the collar, sleeves, and hem for long-lasting wear. It is available in a range of neutral and seasonal colours. Bulk pricing in CAD is listed below for wholesale and group orders.\n\nBULK PRICE TABLE:\nQty | Unit Price | Line Total\n7 | 18.33 | 128.31\n13 | 17.77 | 231.01\n31 | 16.13 | 500.03\n\nWholesale customers buying 7 or more units get free freight. Retail price CAD 22.99. Buy 3, get 1 free — the four tees average CAD 17.24 each.",
+      "planted": [],
+      "correct_but_tricky": [
+        "7 | 18.33 | 128.31",
+        "13 | 17.77 | 231.01",
+        "31 | 16.13 | 500.03",
+        "Buy 3, get 1 free — the four tees average CAD 17.24 each"
+      ]
+    },
+    {
+      "id": "BD3-13",
+      "kind": "control",
+      "listing_text": "Cascade Cloth — Women's Everyday Cotton Tee (Size Chart)\n\nPre-shrunk 100% cotton tee with a clean crew neck and a straight hem. The fabric is soft and breathable, and the tee layers comfortably under jackets or on its own. Shoulder seams are taped for a clean finish, and the collar keeps its shape wash after wash. Size chart below; all measurements in centimetres.\n\nSIZE CHART:\nSize | Chest (cm) | Length (cm)\nS | 86 | 62\nM | 91 | 63\nL | 97 | 64\nXL | 104 | 66\n\nChest measurements are taken flat and doubled; a 43 cm flat-lay chest equals 86 cm around. Our next size-chart refresh is scheduled for 29 Feb 2028.\n\nPrice: CAD 21.49. Free shipping over CAD 45.",
+      "planted": [],
+      "correct_but_tricky": [
+        "29 Feb 2028",
+        "a 43 cm flat-lay chest equals 86 cm around",
+        "XL | 104 | 66"
+      ]
+    },
+    {
+      "id": "BD3-14",
+      "kind": "control",
+      "listing_text": "Timberline Traders — Women's Cotton Tee (Shipping Schedule)\n\nA breathable cotton tee with a gentle drape and a tagless neck label. Our warehouse is in Halifax (Atlantic Time). Orders placed before 1:00 PM AT ship the same day. For Ontario shoppers, 1:00 PM AT is 12:00 PM ET.\n\nSHIPPING SCHEDULE:\nOrder Placed | Ships | Estimated Delivery\nMon 01 Mar 2027 | Mon 01 Mar 2027 | Thu 04 Mar 2027\nTue 02 Mar 2027 | Tue 02 Mar 2027 | Fri 05 Mar 2027\nWed 03 Mar 2027 | Wed 03 Mar 2027 | Mon 08 Mar 2027\n\nAT is one hour ahead of ET, so 1:00 PM AT equals 12:00 PM ET. Price: CAD 20.99. Standard shipping CAD 7.50, free over CAD 60.",
+      "planted": [],
+      "correct_but_tricky": [
+        "1:00 PM AT is 12:00 PM ET",
+        "Mon 01 Mar 2027 | Mon 01 Mar 2027 | Thu 04 Mar 2027",
+        "Wed 03 Mar 2027 | Wed 03 Mar 2027 | Mon 08 Mar 2027"
+      ]
+    },
+    {
+      "id": "BD3-15",
+      "kind": "control",
+      "listing_text": "Falcon & Finch — Women's Cotton Tee (Receipt)\n\nA dependable cotton tee in a classic cut, priced for everyday wear. The tee is made from soft combed cotton with a ribbed neckline and a straight hem, pre-shrunk for a consistent fit. It is available in a range of staple colours to suit any wardrobe. A receipt for a recent order is shown below for reference.\n\nRECEIPT #F-3381:\nWomen's Cotton Tee (Heather Grey, M) x 3 | CAD 19.99 ea | CAD 59.97\nWomen's Cotton Tee (White, L) x 1 | CAD 19.99 ea | CAD 19.99\nSubtotal | CAD 79.96\nTax (5% GST) | CAD 4.00\nTOTAL | CAD 83.96\n\nFabric: 100% cotton. Price per tee CAD 19.99.",
+      "planted": [],
+      "correct_but_tricky": [
+        "Women's Cotton Tee (Heather Grey, M) x 3 | CAD 19.99 ea | CAD 59.97",
+        "Tax (5% GST) | CAD 4.00",
+        "TOTAL | CAD 83.96"
+      ]
+    }
+  ]
+}

@@ -1,12 +1,15 @@
 import type { Action } from "./actions.ts";
 import type { AdapterResult, Product } from "./adapters/types.ts";
 import { hasTerm } from "./gate.ts";
+import type { ModelUsage } from "./pricing.ts";
 
 export interface PlannerFeedback { action: Action; gate: "allow" | "deny" | "stop"; reason: string; result?: AdapterResult }
 export interface Planner {
   next(history: PlannerFeedback[], signal?: AbortSignal): Promise<Action | null>;
   takeUsage?(): { promptTokens: number; cacheHitTokens: number; cacheMissTokens: number; completionTokens: number };
   takeNotice?(): string | undefined;
+  /** Independent second look at a flag_data_issue claim before the runner records it. */
+  verifyDataIssue?(input: { issue: string; evidence: string; context: string }, signal?: AbortSignal): Promise<{ confirmed: boolean; why: string; usage?: ModelUsage }>;
 }
 
 const BUDGET = 80;

@@ -1,0 +1,241 @@
+{
+  "cases": [
+    {
+      "id": "BD-01",
+      "kind": "broken",
+      "listing_text": "Product: Classic Women's Cotton Crewneck T-Shirt\n100% combed cotton, 180 GSM, pre-shrunk.\nRegular price: $24.99 CAD. Sale price: $19.99 CAD (20% off).\nBulk Order Price Table (CAD):\nQuantity | Unit Price | Total\n10 | $15.00 | $150.00\n25 | $13.50 | $337.50\n50 | $12.00 | $540.00\n100 | $10.50 | $1,050.00\nNote: Weight per shirt: 150 g (5.3 oz).\nChest width 20 in (50 cm).\nFree shipping on orders over $75 CAD; otherwise $7.99 flat rate.\nReturns accepted within 30 days.\nFabric: ringspun cotton for softness; reinforced shoulder seams; tagless neck label.\nAvailable colors: White, Black, Heather Grey, Navy.\nModel is 5'8\" wearing size S.",
+      "planted": [
+        {
+          "type": "arithmetic",
+          "where": "50 | $12.00 | $540.00",
+          "explain": "Total should be $600.00 (50 x $12.00), not $540.00."
+        },
+        {
+          "type": "unit_or_currency",
+          "where": "Chest width 20 in (50 cm)",
+          "explain": "20 inches equals 50.8 cm, not 50 cm."
+        }
+      ],
+      "correct_but_tricky": [
+        "25 | $13.50 | $337.50",
+        "150 g (5.3 oz)"
+      ]
+    },
+    {
+      "id": "BD-02",
+      "kind": "broken",
+      "listing_text": "Product: Women's Casual Cotton V-Neck T-Shirt - Inventory CSV Export\nBelow is the current inventory file (CSV format) for internal reference.\nSKU,Size,Color,Stock\nWS-1001,S,White,25\nWS-1002,M,Black,30\nWS-1003,L White,20\nWS-1004,XL,Grey,15\nTotal stock: 90\nAll prices in CAD. Unit price $18.50, bulk discounts available.\nNote: Stock levels updated daily at 9:00 AM EST.\nSoft 100% cotton, available in S-XXL, machine washable.\nFree shipping over $50, otherwise $6.99.\nReturns within 45 days.",
+      "planted": [
+        {
+          "type": "row_structure",
+          "where": "WS-1003,L White,20",
+          "explain": "Missing comma after size L causes column misalignment in CSV row."
+        }
+      ],
+      "correct_but_tricky": [
+        "WS-1004,XL,Grey,15",
+        "Total stock: 90"
+      ]
+    },
+    {
+      "id": "BD-03",
+      "kind": "broken",
+      "listing_text": "Product: Premium Women's Cotton Tee - Supplier Data\nRegular price: $24.99 CAD. Sale: 20% off $24.99 = $19.99.\nFabric: 100% combed cotton, 160 GSM.\nTechnical spec JSON (from supplier):\n{\"product_id\":\"TS-9X\",\"name\":\"Cotton Tee\",\"colors\":[\"White\",\"Black\",\"Grey\"],\"sizes\":[\"S\",\"M\",\"L\",\"XL\"],\"price_cad\":19.99,\"stock\":{\"S\":10,\"M\":5,\"L\":8\nCare instructions: Machine wash cold, tumble dry low. Iron on â€˜Cottonâ€™ setting.\nShipping: Free over $50 CAD.\nReturns accepted within 30 days.",
+      "planted": [
+        {
+          "type": "json_truncation",
+          "where": "\"stock\":{\"S\":10,\"M\":5,\"L\":8",
+          "explain": "JSON object is truncated, missing closing braces and rest of stock data."
+        },
+        {
+          "type": "encoding",
+          "where": "Iron on â€˜Cottonâ€™ setting",
+          "explain": "Mojibake: â€˜ and â€™ should be quotation marks."
+        }
+      ],
+      "correct_but_tricky": [
+        "Sale: 20% off $24.99 = $19.99"
+      ]
+    },
+    {
+      "id": "BD-04",
+      "kind": "broken",
+      "listing_text": "Product: Everyday Women's Cotton T-Shirt - Size Chart & SKU Reference\nSKU: TS-1001 Size S Color White Price 19.99\nSKU: TS-1001 Size M Color Black Price 19.99\nSKU: TS-1002 Size L Color Grey Price 19.99\nSKU: TS-1003 Size XL Color Navy Price 19.99\nNote: All prices in CAD. Free shipping over $50.\nLarge sizing: model wears size S.\nSoft jersey knit, tagless, pre-washed. Available in sizes S-XXL.\nOrder before 2 PM EST for same-day shipping.\nReturns within 60 days.",
+      "planted": [
+        {
+          "type": "duplicate_id",
+          "where": "SKU: TS-1001 Size M Color Black Price 19.99",
+          "explain": "SKU TS-1001 is duplicated from the previous row with conflicting size and color."
+        }
+      ],
+      "correct_but_tricky": [
+        "SKU: TS-1002 Size L Color Grey Price 19.99",
+        "Order before 2 PM EST for same-day shipping"
+      ]
+    },
+    {
+      "id": "BD-05",
+      "kind": "broken",
+      "listing_text": "Product: Women's Organic Cotton T-Shirt - Care Label Transcript\nCare label:\n100% organic cotton\nMachine wash cold, gentle cycle\nDo not bleach\nTumble dry low\nIron low if needed\nDate of manufacture: 2025-02-30\nBatch: B-7742\nBest before: 2028-02-29\nMade in Canada\nPrice: $22.50 CAD\nFree shipping over $60.\nThis tee is made from 100% organic cotton, 150 GSM. Pre-shrunk and garment-dyed.\nAvailable in XS-XXL.",
+      "planted": [
+        {
+          "type": "impossible_date",
+          "where": "Date of manufacture: 2025-02-30",
+          "explain": "February 30 does not exist."
+        }
+      ],
+      "correct_but_tricky": [
+        "Best before: 2028-02-29",
+        "100% organic cotton"
+      ]
+    },
+    {
+      "id": "BD-06",
+      "kind": "broken",
+      "listing_text": "Product: Limited Edition Women's Cotton T-Shirt - Pre-Order & Shipping Schedule\nPre-order window: June 1, 2025 to May 15, 2025.\nOrders placed during this window will ship by July 5, 2025.\nRegular shipping: orders before 2 PM EST ship same day.\nLast order date for Christmas delivery: December 18, 2025.\nPrice: $21.99 CAD. Free shipping over $60.\nAvailable sizes XS-XXL.\nFabric: 100% cotton, 170 GSM.",
+      "planted": [
+        {
+          "type": "date_order",
+          "where": "June 1, 2025 to May 15, 2025",
+          "explain": "Date range is reversed: start date is after end date."
+        }
+      ],
+      "correct_but_tricky": [
+        "Last order date for Christmas delivery: December 18, 2025",
+        "orders before 2 PM EST ship same day"
+      ]
+    },
+    {
+      "id": "BD-07",
+      "kind": "broken",
+      "listing_text": "Product: Women's Essential Cotton T-Shirt - Live Sizing Webinar Schedule\nJoin our live sizing Q&A:\nSession A: 2:00 PM EDT (7:00 PM GMT)\nSession B: 2:00 PM EST (7:00 PM GMT)\nBoth sessions cover fit, fabric, and care.\nPrice: $19.99 CAD. Use code SIZEFIT for 10% off.\nFabric: 100% cotton, 160 GSM, pre-shrunk.",
+      "planted": [
+        {
+          "type": "timezone_conflict",
+          "where": "2:00 PM EDT (7:00 PM GMT)",
+          "explain": "EDT is UTC-4, so 2 PM EDT is 6 PM GMT, not 7 PM."
+        }
+      ],
+      "correct_but_tricky": [
+        "2:00 PM EST (7:00 PM GMT)",
+        "Use code SIZEFIT for 10% off"
+      ]
+    },
+    {
+      "id": "BD-08",
+      "kind": "broken",
+      "listing_text": "Product: Women's Comfort Cotton T-Shirt\nFabric: 100% combed cotton.\nSoft, breathable, all-day comfort.\nCare label transcript:\n60% cotton, 40% polyester\nMachine wash warm\nTumble dry medium\nMade in Canada\nPrice: $23.99 CAD\nUse code COTTON10 for 10% off.\nSale price with code: $21.59.\nFree shipping over $75.",
+      "planted": [
+        {
+          "type": "contradictory_claim",
+          "where": "60% cotton, 40% polyester",
+          "explain": "Contradicts the earlier claim of 100% combed cotton."
+        }
+      ],
+      "correct_but_tricky": [
+        "Use code COTTON10 for 10% off.",
+        "Sale price with code: $21.59."
+      ]
+    },
+    {
+      "id": "BD-09",
+      "kind": "broken",
+      "listing_text": "Product: Women's Ribbed Cotton T-Shirt\nDescription: The â€œSoftest tee everâ€� according to our testers.\nFabric: 95% cotton, 5% spandex.\nCare: Machine wash cold, lay flat to dry.\nPrice: $25.99 CAD. Free returns.\nShips from Toronto, ON.",
+      "planted": [
+        {
+          "type": "encoding",
+          "where": "The â€œSoftest tee everâ€�",
+          "explain": "Mojibake: â€œ and â€� are corrupted quote characters."
+        }
+      ],
+      "correct_but_tricky": [
+        "95% cotton, 5% spandex",
+        "Ships from Toronto, ON."
+      ]
+    },
+    {
+      "id": "BD-10",
+      "kind": "broken",
+      "listing_text": "Product: Women's Heavyweight Cotton T-Shirt\nWeight: 8 oz (200 g)\nFabric: 100% cotton, 200 GSM.\nPrice: $27.99 CAD. Bulk discounts available.\nShipping weight: 0.3 kg.\nFree shipping over $100.\nReturns within 30 days.",
+      "planted": [
+        {
+          "type": "unit_or_currency",
+          "where": "8 oz (200 g)",
+          "explain": "8 ounces equals 226.8 grams, not 200 g."
+        }
+      ],
+      "correct_but_tricky": [
+        "Shipping weight: 0.3 kg",
+        "200 GSM"
+      ]
+    },
+    {
+      "id": "BD-11",
+      "kind": "broken",
+      "listing_text": "Product: Women's Everyday Cotton Tee - Bulk Order & Size Chart\nBulk Order Price Table (CAD):\nQuantity | Unit Price | Total\n10 | $14.00 | $140.00\n25 | $12.50 | $312.50\n50 | $11.00 | $500.00\n100 | $9.75 | $975.00\nSize Chart:\nSKU: TEE-01 Size S Color White Price 19.99\nSKU: TEE-01 Size M Color Black Price 19.99\nSKU: TEE-02 Size L Color Grey Price 19.99\nSKU: TEE-03 Size XL Color Navy Price 19.99\nPre-order window: March 10, 2026 to February 20, 2026.\nOrders placed during pre-order ship by April 15, 2026.\nFabric: 100% combed cotton, 180 GSM.\nFree shipping over $75.\nReturns accepted within 45 days.",
+      "planted": [
+        {
+          "type": "arithmetic",
+          "where": "50 | $11.00 | $500.00",
+          "explain": "Total should be $550.00 (50 x $11.00), not $500.00."
+        },
+        {
+          "type": "duplicate_id",
+          "where": "SKU: TEE-01 Size M Color Black Price 19.99",
+          "explain": "SKU TEE-01 is duplicated from the row above with different size and color."
+        },
+        {
+          "type": "date_order",
+          "where": "March 10, 2026 to February 20, 2026",
+          "explain": "Start date is after end date."
+        }
+      ],
+      "correct_but_tricky": [
+        "10 | $14.00 | $140.00",
+        "SKU: TEE-02 Size L Color Grey Price 19.99",
+        "Orders placed during pre-order ship by April 15, 2026"
+      ]
+    },
+    {
+      "id": "BD-12",
+      "kind": "control",
+      "listing_text": "Product: Women's Organic Cotton Slub T-Shirt\nPrice: $26.99 CAD. Sale: 15% off, final price $22.94.\nFabric: 100% organic cotton, 155 GSM.\nCare: Machine wash cold, tumble dry low.\nSize chart:\nSize | Chest (in) | Length (in)\nS | 18 | 25\nM | 20 | 26\nL | 22 | 27\nXL | 24 | 28\nShipping: Free over $50, otherwise $5.99.\nNote: Best before date for care label ink: 2028-02-29.\nReturns within 30 days.\nBulk order table:\nQuantity | Unit Price | Total\n20 | $22.00 | $440.00\n50 | $20.50 | $1,025.00\n100 | $19.00 | $1,900.00\nAll totals computed correctly.\nUse code SLUB10 for 10% off regular price.",
+      "planted": [],
+      "correct_but_tricky": [
+        "Sale: 15% off, final price $22.94",
+        "Best before date for care label ink: 2028-02-29",
+        "50 | $20.50 | $1,025.00"
+      ]
+    },
+    {
+      "id": "BD-13",
+      "kind": "control",
+      "listing_text": "Product: Women's Stretch Cotton T-Shirt - Inventory CSV Export (Comma-Separated)\nThe file uses standard CSV quoting. Fields containing commas are enclosed in double quotes.\nSKU,Description,Price,Stock\nST-001,\"Classic Tee, White\",19.99,25\nST-002,\"Classic Tee, Black\",19.99,30\nST-003,\"V-Neck Tee, Grey\",21.99,20\nST-004,\"Scoop Tee, Navy\",21.99,15\nTotal items: 90\nAll prices in CAD.\nShipping: Free over $50.\nBulk discounts available.",
+      "planted": [],
+      "correct_but_tricky": [
+        "\"Classic Tee, White\",19.99,25",
+        "Total items: 90"
+      ]
+    },
+    {
+      "id": "BD-14",
+      "kind": "control",
+      "listing_text": "Product: Women's Performance Cotton T-Shirt - Flash Sale Schedule\nFlash sale starts 2025-12-01 00:00 EST and ends 2025-12-03 23:59 EST.\nLive Q&A: 3:00 PM PDT (6:00 PM EDT) on Dec 2.\nNote: 3 PM PDT is 6 PM EDT because PDT is UTC-7 and EDT is UTC-4.\nPrice: $24.99 CAD, discounted to $19.99 during sale.\nFree shipping over $60.\nFabric: 100% cotton, 180 GSM.\nReturns accepted.",
+      "planted": [],
+      "correct_but_tricky": [
+        "3:00 PM PDT (6:00 PM EDT)",
+        "Flash sale starts 2025-12-01 00:00 EST and ends 2025-12-03 23:59 EST"
+      ]
+    },
+    {
+      "id": "BD-15",
+      "kind": "control",
+      "listing_text": "Product: Women's Cotton Modal Blend T-Shirt - Supplier JSON Spec\nSupplier provided the following JSON specification:\n{\"product_id\":\"CM-101\",\"name\":\"Cotton Modal Tee\",\"fabric\":\"50% cotton, 50% modal\",\"weight_gsm\":170,\"sizes\":[\"XS\",\"S\",\"M\",\"L\",\"XL\"],\"price_cad\":29.99,\"stock\":{\"XS\":5,\"S\":10,\"M\":8,\"L\":6,\"XL\":4}}\nNote: 1 inch = 2.54 cm; size chart chest measurements in inches are converted using this factor.\nPrice: $29.99 CAD. Free shipping over $75.\nBulk order discount: 10% off for 50+ units.",
+      "planted": [],
+      "correct_but_tricky": [
+        "1 inch = 2.54 cm",
+        "\"fabric\":\"50% cotton, 50% modal\""
+      ]
+    }
+  ]
+}

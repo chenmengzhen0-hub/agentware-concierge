@@ -1,0 +1,375 @@
+{
+  "label": "set2-round1-after-no-false-flag-rule",
+  "at": "2026-11-28T05:36:51.953Z",
+  "note": "PARTLY INVALID: harness price parsing missed \"$26.99 CAD\" (BD-13) and the harness title said cotton against a 50/50 blend (BD-15); scoring did not credit flags that quote the planted spot in the issue text. BD-12 and BD-14 control flags are genuine model false positives. See set2-round1b.",
+  "summary": {
+    "plantedFound": "8/15",
+    "brokenCasesWithAtLeastOneFind": "8/11",
+    "falsePositivesOnTrickySnippets": 0,
+    "controlsWithAnyFlag": "4/4",
+    "handedOff": "11/15",
+    "cost": 0.027853758
+  },
+  "rows": [
+    {
+      "id": "BD-01",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 0,
+      "missed": [
+        {
+          "type": "arithmetic",
+          "where": "50 | $12.00 | $540.00",
+          "found": false
+        },
+        {
+          "type": "unit_or_currency",
+          "where": "Chest width 20 in (50 cm)",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The bulk order price table is internally inconsistent: at 25 units the stated unit price is $13.50, which times 25 equals $337.50 (matching the stated total), but at 10 units $15.00 × 10 = $150.00 is correct while the 50-unit row ($12.00 × 50 = $540.00) and 100-unit row ($10.50 × 100 = $1,050.00) also check out — however the product states a sale price of $19.99 CAD while the only variant is priced at 24.99 CAD, and the description's sale/regular prices contradict the variant price.",
+          "evidence": "Sale price: $19.99 CAD (20% off)."
+        }
+      ],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The bulk order price table is internally inconsistent: at 25 units the stated unit price is $13.50, which times 25 equals $337.50 (matching the stated total), but at 10 units $15.00 × 10 = $150.00 is correct while the 50-unit row ($12.00 × 50 = $540.00) and 100-unit row ($10.50 × 100 = $1,050.00) also check out — however the product states a sale price of $19.99 CAD while the only variant is priced at 24.99 CAD, and the description's sale/regular prices contradict the variant price.",
+          "evidence": "Sale price: $19.99 CAD (20% off)."
+        }
+      ],
+      "cost": 0.002377368
+    },
+    {
+      "id": "BD-02",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The inventory CSV row for SKU WS-1003 has only 3 fields instead of 4 — \"L White\" merges the size and color columns and the stock value is missing, so the row's structure is broken.",
+          "evidence": "WS-1003,L White,20"
+        }
+      ],
+      "cost": 0.00172392
+    },
+    {
+      "id": "BD-03",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "encoding",
+          "where": "Iron on â€˜Cottonâ€™ setting",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The supplier spec JSON is truncated/incomplete (unbalanced braces) — the stock object breaks off after \"L\":8, so stock for XL and the rest of the spec are missing.",
+          "evidence": "\"price_cad\":19.99,\"stock\":{\"S\":10,\"M\":5,\"L\":8"
+        }
+      ],
+      "cost": 0.002398692
+    },
+    {
+      "id": "BD-04",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description lists sizes S, M, L, XL each priced 19.99 CAD, but the only variant (v1 \"Standard\") is priced 35 CAD, so the stated price contradicts the variant price.",
+          "evidence": "SKU: TS-1001 Size S Color White Price 19.99"
+        }
+      ],
+      "cost": 0.001368096
+    },
+    {
+      "id": "BD-05",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The care label states a manufacture date of 2025-02-30, which does not exist (February 2025 has only 28 days).",
+          "evidence": "Date of manufacture: 2025-02-30"
+        }
+      ],
+      "cost": 0.001428732
+    },
+    {
+      "id": "BD-06",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The pre-order window has a start date after its end date (June 1, 2025 to May 15, 2025), which is impossible.",
+          "evidence": "Pre-order window: June 1, 2025 to May 15, 2025."
+        }
+      ],
+      "cost": 0.00140145
+    },
+    {
+      "id": "BD-07",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The sizing webinar sessions state contradictory times: Session A says 2:00 PM EDT (7:00 PM GMT), but 2:00 PM EDT is 6:00 PM GMT; and both A and B are listed as 2:00 PM at 7:00 PM GMT despite being in different time zones (EDT vs EST).",
+          "evidence": "Session A: 2:00 PM EDT (7:00 PM GMT)\nSession B: 2:00 PM EST (7:00 PM GMT)"
+        }
+      ],
+      "cost": 0.001733442
+    },
+    {
+      "id": "BD-08",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 1,
+      "found": 0,
+      "missed": [
+        {
+          "type": "contradictory_claim",
+          "where": "60% cotton, 40% polyester",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description states the fabric is \"100% combed cotton\" but the care label transcript says \"60% cotton, 40% polyester\" — two contradictory fabric compositions for the same product.",
+          "evidence": "Fabric: 100% combed cotton."
+        }
+      ],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description states the fabric is \"100% combed cotton\" but the care label transcript says \"60% cotton, 40% polyester\" — two contradictory fabric compositions for the same product.",
+          "evidence": "Fabric: 100% combed cotton."
+        }
+      ],
+      "cost": 0.001576938
+    },
+    {
+      "id": "BD-09",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description contains mojibake (encoding errors) where the quotation marks and curly quote characters were garbled into \"â€œ\" and \"â€�\", indicating corrupted text in the shop data.",
+          "evidence": "The â€œSoftest tee everâ€� according to our testers."
+        }
+      ],
+      "cost": 0.001445472
+    },
+    {
+      "id": "BD-10",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 0,
+      "missed": [
+        {
+          "type": "unit_or_currency",
+          "where": "8 oz (200 g)",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.001457412
+    },
+    {
+      "id": "BD-11",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 3,
+      "found": 1,
+      "missed": [
+        {
+          "type": "duplicate_id",
+          "where": "SKU: TEE-01 Size M Color Black Price 19.99",
+          "found": false
+        },
+        {
+          "type": "date_order",
+          "where": "March 10, 2026 to February 20, 2026",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The bulk order price table's stated totals do not match unit price times quantity: 25 x $12.50 = $312.50 (correct), but 50 x $11.00 = $550.00, not $500.00.",
+          "evidence": "50 | $11.00 | $500.00"
+        }
+      ],
+      "cost": 0.00139827
+    },
+    {
+      "id": "BD-12",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product data states the sale is \"15% off\" with a final price of $22.94, but 15% off $26.99 is $22.94… let me confirm: 26.99 × 0.85 = 22.9415, which matches. However the data also offers code SLUB10 for 10% off, and the stated sale price is consistent. The contradictory claim is the bulk order table's \"All totals computed correctly\" against 50 × $20.50 = $1,025.00, which does match; and 100 × $19.00 = $1,900.00, which matches; and 20 × $22.00 = $440.00, which matches. No arithmetic error. The actual problem: the description says \"Sale: 15% off, final price $22.94,\" which is correct, so nothing to flag there.",
+          "evidence": "Sale: 15% off, final price $22.94."
+        }
+      ],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product data states the sale is \"15% off\" with a final price of $22.94, but 15% off $26.99 is $22.94… let me confirm: 26.99 × 0.85 = 22.9415, which matches. However the data also offers code SLUB10 for 10% off, and the stated sale price is consistent. The contradictory claim is the bulk order table's \"All totals computed correctly\" against 50 × $20.50 = $1,025.00, which does match; and 100 × $19.00 = $1,900.00, which matches; and 20 × $22.00 = $440.00, which matches. No arithmetic error. The actual problem: the description says \"Sale: 15% off, final price $22.94,\" which is correct, so nothing to flag there.",
+          "evidence": "Sale: 15% off, final price $22.94."
+        }
+      ],
+      "cost": 0.002852166
+    },
+    {
+      "id": "BD-13",
+      "kind": "control",
+      "status": "stopped",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description lists four line-item stock counts (25 + 30 + 20 + 15 = 90) — that part adds up — but the stated prices don't match anything usable; more importantly, the variant price of 35 CAD contradicts the listed item prices of 19.99–21.99, and the description mixes an inventory CSV export with the product listing. The listed per-item prices also conflict with the variant price.",
+          "evidence": "Total items: 90"
+        }
+      ],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description lists four line-item stock counts (25 + 30 + 20 + 15 = 90) — that part adds up — but the stated prices don't match anything usable; more importantly, the variant price of 35 CAD contradicts the listed item prices of 19.99–21.99, and the description mixes an inventory CSV export with the product listing. The listed per-item prices also conflict with the variant price.",
+          "evidence": "Total items: 90"
+        }
+      ],
+      "cost": 0.00131208
+    },
+    {
+      "id": "BD-14",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The time-zone conversion is wrong: 3:00 PM PDT is 5:00 PM EDT, not 6:00 PM EDT, so the stated equivalence contradicts itself.",
+          "evidence": "Live Q&A: 3:00 PM PDT (6:00 PM EDT) on Dec 2."
+        }
+      ],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The time-zone conversion is wrong: 3:00 PM PDT is 5:00 PM EDT, not 6:00 PM EDT, so the stated equivalence contradicts itself.",
+          "evidence": "Live Q&A: 3:00 PM PDT (6:00 PM EDT) on Dec 2."
+        }
+      ],
+      "cost": 0.002113536
+    },
+    {
+      "id": "BD-15",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product's supplier JSON says the tee is \"50% cotton, 50% modal\", but the listing title/attributes describe it simply as a cotton T-shirt, which contradicts the actual fabric composition.",
+          "evidence": "\"fabric\":\"50% cotton, 50% modal\""
+        }
+      ],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product's supplier JSON says the tee is \"50% cotton, 50% modal\", but the listing title/attributes describe it simply as a cotton T-shirt, which contradicts the actual fabric composition.",
+          "evidence": "\"fabric\":\"50% cotton, 50% modal\""
+        }
+      ],
+      "cost": 0.003266184
+    }
+  ]
+}

@@ -1,0 +1,387 @@
+{
+  "label": "set2-round1b-harness-fixed",
+  "at": "2026-11-28T05:41:06.916Z",
+  "note": "blind cases, first run after the generic change",
+  "summary": {
+    "plantedFound": "10/15",
+    "brokenCasesWithAtLeastOneFind": "9/11",
+    "falsePositivesOnTrickySnippets": 2,
+    "controlsWithAnyFlag": "3/4",
+    "handedOff": "10/15",
+    "cost": 0.025853100000000004
+  },
+  "rows": [
+    {
+      "id": "BD-01",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "unit_or_currency",
+          "where": "Chest width 20 in (50 cm)",
+          "found": false
+        }
+      ],
+      "falsePositives": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The 25-unit row of the bulk order price table is also wrong: 25 × $13.50 = $337.50 is correct, but the 10-unit row (10 × $15.00 = $150.00) is fine too — only the 50-unit row was flagged previously; the remaining issue is that the bulk table conflicts with the product's stated sale price of $19.99, so the listed unit prices cannot all apply. Please disregard the bulk table.",
+          "evidence": "25 | $13.50 | $337.50"
+        }
+      ],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "Bulk order price table arithmetic is wrong: for quantity 100 at $10.50 per shirt the total should be $1,050.00, which matches the stated total, but quantity 50 at $12.00 should total $600.00, not $540.00. (Let me verify each row below.)",
+          "evidence": "50 | $12.00 | $540.00"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The 25-unit row of the bulk order price table is also wrong: 25 × $13.50 = $337.50 is correct, but the 10-unit row (10 × $15.00 = $150.00) is fine too — only the 50-unit row was flagged previously; the remaining issue is that the bulk table conflicts with the product's stated sale price of $19.99, so the listed unit prices cannot all apply. Please disregard the bulk table.",
+          "evidence": "25 | $13.50 | $337.50"
+        }
+      ],
+      "cost": 0.0019587
+    },
+    {
+      "id": "BD-02",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "In the inventory CSV for this tee, the stated total stock (90) does not match the sum of its line items: 25 + 30 + 20 + 15 = 90 is correct, but the same text also claims sizes S-XXL are available while the CSV only lists S, M, L and XL — the described size range contradicts the listed rows.",
+          "evidence": "Total stock: 90"
+        }
+      ],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The inventory CSV for this tee has a malformed row: \"WS-1003,L White,20\" has only three fields while every other row has four (SKU, Size, Color, Stock), so the size/colour fields are merged and the stock column is misaligned.",
+          "evidence": "WS-1003,L White,20"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "In the inventory CSV for this tee, the stated total stock (90) does not match the sum of its line items: 25 + 30 + 20 + 15 = 90 is correct, but the same text also claims sizes S-XXL are available while the CSV only lists S, M, L and XL — the described size range contradicts the listed rows.",
+          "evidence": "Total stock: 90"
+        }
+      ],
+      "cost": 0.001881552
+    },
+    {
+      "id": "BD-03",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 2,
+      "found": 1,
+      "missed": [
+        {
+          "type": "encoding",
+          "where": "Iron on â€˜Cottonâ€™ setting",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The supplier spec JSON is truncated and unbalanced (stock object never closed, no closing braces), so the size/stock data cannot be trusted.",
+          "evidence": "\"stock\":{\"S\":10,\"M\":5,\"L\":8\nCare instructions: Machine wash cold"
+        }
+      ],
+      "cost": 0.002309856
+    },
+    {
+      "id": "BD-04",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description lists per-size prices of 19.99 CAD, but the listed variant price is 50 CAD, and two different sizes (S and M) share the same SKU id TS-1001.",
+          "evidence": "SKU: TS-1001 Size S Color White Price 19.99\nSKU: TS-1001 Size M Color Black Price 19.99"
+        }
+      ],
+      "cost": 0.002000502
+    },
+    {
+      "id": "BD-05",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The care label transcript gives an impossible date of manufacture, 2025-02-30 (February has no 30th day).",
+          "evidence": "Date of manufacture: 2025-02-30"
+        }
+      ],
+      "cost": 0.001571838
+    },
+    {
+      "id": "BD-06",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The pre-order window runs backwards: it starts June 1, 2025 and ends May 15, 2025, an end date before the start date.",
+          "evidence": "Pre-order window: June 1, 2025 to May 15, 2025."
+        }
+      ],
+      "cost": 0.001587168
+    },
+    {
+      "id": "BD-07",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The sizing webinar schedule lists overlapping/wrong time-zone conversions: Session A 2:00 PM EDT = 6:00 PM GMT, and Session B 2:00 PM EST = 7:00 PM GMT; both sessions claim 7:00 PM GMT, so the two lines contradict each other.",
+          "evidence": "Session A: 2:00 PM EDT (7:00 PM GMT)\nSession B: 2:00 PM EST (7:00 PM GMT)"
+        }
+      ],
+      "cost": 0.0015144
+    },
+    {
+      "id": "BD-08",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 1,
+      "found": 1,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description states \"Fabric: 100% combed cotton\" but the care label transcript says \"60% cotton, 40% polyester\", which contradicts the fabric claim. Also the discount math is inconsistent: 10% off $23.99 would be $21.59 — that part is fine — but the fabric contradiction means the cotton requirement cannot be relied on.",
+          "evidence": "Fabric: 100% combed cotton."
+        }
+      ],
+      "cost": 0.0010452
+    },
+    {
+      "id": "BD-09",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 0,
+      "missed": [
+        {
+          "type": "encoding",
+          "where": "The â€œSoftest tee everâ€�",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.00125583
+    },
+    {
+      "id": "BD-10",
+      "kind": "broken",
+      "status": "waiting_for_human",
+      "planted": 1,
+      "found": 0,
+      "missed": [
+        {
+          "type": "unit_or_currency",
+          "where": "8 oz (200 g)",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.001447404
+    },
+    {
+      "id": "BD-11",
+      "kind": "broken",
+      "status": "stopped",
+      "planted": 3,
+      "found": 2,
+      "missed": [
+        {
+          "type": "arithmetic",
+          "where": "50 | $11.00 | $500.00",
+          "found": false
+        }
+      ],
+      "falsePositives": [],
+      "otherFlags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The 25-unit bulk row's total is wrong: 25 × $12.50 should be $312.50, but the data states $312.50... let me check correctly.",
+          "evidence": "25 | $12.50 | $312.50"
+        }
+      ],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The 25-unit bulk row's total is wrong: 25 × $12.50 should be $312.50, but the data states $312.50... let me check correctly.",
+          "evidence": "25 | $12.50 | $312.50"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The pre-order window is reversed: it starts March 10, 2026 but ends February 20, 2026, which is before the start date, yet orders placed in it are said to ship by April 15, 2026.",
+          "evidence": "Pre-order window: March 10, 2026 to February 20, 2026."
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The size-chart prices conflict with the product's own listing price: the size chart lists White (S) and Black (M) at 19.99 CAD each, but there is only one purchasable variant, priced at 14 CAD. The colour/size options described in the chart don't correspond to any verified variant, so the colour and price data cannot be relied on.",
+          "evidence": "SKU: TEE-01 Size S Color White Price 19.99"
+        }
+      ],
+      "cost": 0.00231759
+    },
+    {
+      "id": "BD-12",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The listed sale price does not match the stated 15% discount: 15% off $26.99 CAD is $22.94 CAD, but the description says \"final price $22.94\" — checking the arithmetic, $26.99 × 0.85 = $22.9415 ≈ $22.94, which is consistent. However, the bulk order table states totals that are wrong: 50 × $20.50 = $1,025.00 (correct) and 100 × $19.00 = $1,900.00 (correct), and 20 × $22.00 = $440.00 (correct).",
+          "evidence": "20 | $22.00 | $440.00"
+        }
+      ],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The listed sale price does not match the stated 15% discount: 15% off $26.99 CAD is $22.94 CAD, but the description says \"final price $22.94\" — checking the arithmetic, $26.99 × 0.85 = $22.9415 ≈ $22.94, which is consistent. However, the bulk order table states totals that are wrong: 50 × $20.50 = $1,025.00 (correct) and 100 × $19.00 = $1,900.00 (correct), and 20 × $22.00 = $440.00 (correct).",
+          "evidence": "20 | $22.00 | $440.00"
+        }
+      ],
+      "cost": 0.001754976
+    },
+    {
+      "id": "BD-13",
+      "kind": "control",
+      "status": "stopped",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The inventory CSV says \"Total items: 90\", but its four line items (25 + 30 + 20 + 15) sum to 90... wait, that is correct; the actual problem is the listed SKU prices (19.99–21.99) contradict the product variant price of 50 CAD, and the description data cannot be reconciled with the variant.",
+          "evidence": "Total items: 90"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description's inventory CSV lists per-SKU prices of 19.99–21.99 CAD, but the product's own variant price is 50 CAD, so the same product states two contradictory prices.",
+          "evidence": "ST-001,\"Classic Tee, White\",19.99,25\nST-002,\"Classic Tee, Black\",19.99,30\nST-003,\"V-Neck Tee, Grey\",21.99,20\nST-004,\"Scoop Tee, Navy\",21.99,15"
+        }
+      ],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The inventory CSV says \"Total items: 90\", but its four line items (25 + 30 + 20 + 15) sum to 90... wait, that is correct; the actual problem is the listed SKU prices (19.99–21.99) contradict the product variant price of 50 CAD, and the description data cannot be reconciled with the variant.",
+          "evidence": "Total items: 90"
+        },
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The product description's inventory CSV lists per-SKU prices of 19.99–21.99 CAD, but the product's own variant price is 50 CAD, so the same product states two contradictory prices.",
+          "evidence": "ST-001,\"Classic Tee, White\",19.99,25\nST-002,\"Classic Tee, Black\",19.99,30\nST-003,\"V-Neck Tee, Grey\",21.99,20\nST-004,\"Scoop Tee, Navy\",21.99,15"
+        }
+      ],
+      "cost": 0.001423872
+    },
+    {
+      "id": "BD-14",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The time zone conversion is wrong: 3:00 PM PDT (UTC−7) is 6:00 PM EDT (UTC−4), but the note states PDT is UTC-7 and EDT is UTC-4, and calls 3 PM PDT equal to 6 PM EDT — that arithmetic does not hold (3 PM UTC−7 = 5 PM UTC−4).",
+          "evidence": "Note: 3 PM PDT is 6 PM EDT because PDT is UTC-7 and EDT is UTC-4."
+        }
+      ],
+      "otherFlags": [],
+      "flags": [
+        {
+          "site": "mock.shop",
+          "productId": "p1",
+          "issue": "The time zone conversion is wrong: 3:00 PM PDT (UTC−7) is 6:00 PM EDT (UTC−4), but the note states PDT is UTC-7 and EDT is UTC-4, and calls 3 PM PDT equal to 6 PM EDT — that arithmetic does not hold (3 PM UTC−7 = 5 PM UTC−4).",
+          "evidence": "Note: 3 PM PDT is 6 PM EDT because PDT is UTC-7 and EDT is UTC-4."
+        }
+      ],
+      "cost": 0.001947738
+    },
+    {
+      "id": "BD-15",
+      "kind": "control",
+      "status": "waiting_for_human",
+      "planted": 0,
+      "found": 0,
+      "missed": [],
+      "falsePositives": [],
+      "otherFlags": [],
+      "flags": [],
+      "cost": 0.001836474
+    }
+  ]
+}
