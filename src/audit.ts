@@ -3,7 +3,7 @@ import type { CartLine } from "./adapters/types.ts";
 import type { StepCost } from "./cost.ts";
 import type { DataIssue } from "./runner.ts";
 
-export interface AuditEntry { timestamp: string; step: number; channel: string; action: string; params: unknown; reason: string; gate: string; adapterSummary: string; stepCost: StepCost; cumulativeCost: StepCost }
+export interface AuditEntry { timestamp: string; step: number; channel: string; entry?: "mcp"; action: string; params: unknown; reason: string; gate: string; adapterSummary: string; stepCost: StepCost; cumulativeCost: StepCost }
 export async function appendAudit(runDir: string, entry: AuditEntry): Promise<void> { await mkdir(runDir, { recursive: true }); await appendFile(`${runDir}/audit.jsonl`, `${JSON.stringify(redactSecrets(entry))}\n`, "utf8"); }
 export async function writeState(runDir: string, state: unknown): Promise<void> { await mkdir(runDir, { recursive: true }); await writeFile(`${runDir}/state.json`, `${JSON.stringify(redactSecrets(state), null, 2)}\n`, "utf8"); }
 export async function writeStopReport(runDir: string, report: { step: number; reason: string; hardline?: string; completed: string[]; cart: CartLine[]; uncertain: string[]; dataIssues?: DataIssue[]; latencyMs?: number }): Promise<void> {

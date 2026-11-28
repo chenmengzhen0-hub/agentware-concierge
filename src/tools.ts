@@ -8,7 +8,7 @@ export interface OpenAiTool {
   function: { name: string; description: string; parameters: Record<string, unknown>; strict: true };
 }
 
-const descriptions: Record<keyof typeof actionSchemas, string> = {
+export const descriptions: Record<keyof typeof actionSchemas, string> = {
   search: "Search the current shop for products.",
   inspect: "Inspect one product and its variants.",
   read_reviews: "Read the available review evidence for one product.",
