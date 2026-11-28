@@ -93,6 +93,12 @@ test("adding a variant that is already in the cart is denied", () => {
   assert.match((result as { reason: string }).reason, /已经在购物车/);
 });
 
+test("preference terms match whole words: avoiding men's does not block women's", () => {
+  const avoidMens = { ...base, avoided: ["men's"] };
+  assert.equal(check(addCart(), { ...avoidMens, observed: observed(["men's t-shirt", "organic cotton"]) }, policy).kind, "deny");
+  assert.equal(check(addCart(), { ...avoidMens, observed: observed(["women's t-shirt", "organic cotton"]) }, policy).kind, "allow");
+});
+
 test("two verify failures for the same product stop on H5", () => {
   const result = check({ type: "verify_cart", domain: "mock.shop", productId: "p", reason: "verify" }, { ...base, verifyFailures: { p: 2 } }, policy);
   assert.deepEqual(result, { kind: "stop", hardline: "H5", reason: "同一商品购物车核对已失败 2 次" });

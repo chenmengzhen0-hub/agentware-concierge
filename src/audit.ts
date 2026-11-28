@@ -25,7 +25,7 @@ export function redactSecrets(value: unknown, key = ""): unknown {
   if (typeof value !== "string") return value;
   if (SECRET_KEYS.test(key)) return mask(value);
   if (/^https?:\/\//i.test(value)) return redactUrl(value);
-  return value;
+  return value.replace(/\bsk-[\x21-\x7e]{17,}/g, "sk-…[redacted]");
 }
 function mask(value: string): string { return value.length <= 6 ? "***" : `${value.slice(0, 6)}…[redacted]`; }
 function redactUrl(value: string): string {

@@ -27,7 +27,7 @@ MODEL=scripted npm start
 $env:MODEL="scripted"; npm start
 ```
 
-Open http://127.0.0.1:3000 , click **导入示例用户 Alex** (import example user Alex), then **开始** (start). The emergency stop is **急停**, unlock is **解锁并核对购物车**. The page shows the current step, every tool call with its Gate result, the reason for each decision and the cumulative cost. You can close the page; the run keeps going on the server, and reopening the page shows the full timeline.
+Open http://127.0.0.1:3000 , optionally click **Use Alex's example**, then **Ask concierge**. The page shows the current step, every tool call with its Gate result, the reason for each decision and the cumulative cost. You can close the page; the run keeps going on the server, and reopening the page shows the full timeline.
 
 ### Try the emergency stop
 
@@ -43,7 +43,7 @@ Or use the red button in the web console. The stop report (`runs/<id>/stop-repor
 
 ## With a model (optional)
 
-The default model is DeepSeek through its official API. Put `DEEPSEEK_API_KEY` in your environment (see `.env.example`), then:
+DeepSeek can be enabled in either of two ways: enter a key in the web console's **Model** card, or set `DEEPSEEK_API_KEY` in the process environment. A key entered in the page takes priority and is held only in server memory; **Forget key** clears it, and a server restart clears it automatically. An environment key remains available after Forget and must be changed in the environment followed by a restart. With neither key, the console automatically uses the fixed demo flow.
 
 ```bash
 npm start                 # web console with DeepSeek

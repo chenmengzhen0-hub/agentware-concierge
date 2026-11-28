@@ -99,6 +99,17 @@ function renderStop(data) {
   const card = $("stop-card"), report = data.stopReport; card.hidden = data.state?.status !== "stopped";
   if (!card.hidden) { const count = report?.uncertain?.length || 0; const uncertain = count ? ` ${count} request${count === 1 ? "" : "s"} may still be billed.` : ""; const reason = englishReason(report?.reason || data.state?.lastDecision, "you pressed Emergency stop"); card.replaceChildren(node("h2", "", "Stopped safely"), node("p", "", `I stopped because ${reason}.${uncertain}`)); }
 }
+function renderKey(status, running = false) {
+  const key = status || { hasKey: false, source: "none", model: "scripted" };
+  if (!key.hasKey) $("key-status").textContent = "No key — running the fixed flow (MODEL=scripted)";
+  else if (key.source === "environment") $("key-status").textContent = `Key from environment · ends in ••••${key.last4} · model: ${key.model}`;
+  else $("key-status").textContent = `Key set · ends in ••••${key.last4} · model: ${key.model}`;
+  $("api-key").disabled = running;
+  $("key-save").disabled = running;
+  $("key-test").disabled = running || !key.hasKey;
+  $("key-forget").disabled = running || key.source !== "interface";
+  $("key-forget").title = key.source === "environment" ? "Change DEEPSEEK_API_KEY and restart to remove an environment key." : "";
+}
 function auditEntry(entry) {
   const item = node("article", `audit-entry ${entry.gate === "allow" ? "" : "audit-warning"}`); item.append(node("strong", "", `Step ${entry.step} · ${entry.action} · Gate ${entry.gate}`), node("p", "", sentence(entry)));
   const details = node("details"), pre = node("pre", ""); pre.textContent = JSON.stringify(entry.params || {}, null, 2); details.append(node("summary", "", "Parameters and details"), pre); item.append(details); return item;
@@ -107,18 +118,23 @@ function auditEntry(entry) {
 export function render(data) {
   const state = data.state || {}, timeline = data.timeline || [];
   $("connection").textContent = data.running ? "Working" : state.status === "waiting_for_human" ? "Ready for you" : state.status || "Ready";
+  renderKey(data.key, Boolean(data.running));
   $("start").disabled = Boolean(data.running || data.recoverable); $("real-start").disabled = Boolean(data.running || data.recoverable); $("stop").disabled = !data.running; $("unlock").hidden = !(state.status === "stopped" || data.recoverable);
   const products = new Map((state.candidates || []).map((product) => [product.id, product]));
-  const conversation = $("conversation"); conversation.replaceChildren(); if (!timeline.length) conversation.append(node("p", "empty", "Tell me what you need. I’ll explain each step and stop before checkout.")); timeline.forEach((entry) => conversation.append(node("p", `message ${entry.gate === "deny" || entry.gate === "stop" ? "message-warning" : ""}`, sentence(entry, products)))); conversation.scrollTop = conversation.scrollHeight;
+  const conversation = $("conversation"); conversation.replaceChildren(); if (!data.key?.hasKey) conversation.append(node("p", "message", "No API key yet, so I'm using the fixed demo flow.")); if (!timeline.length) conversation.append(node("p", "empty", "Tell me what you need. I’ll explain each step and stop before checkout.")); timeline.forEach((entry) => conversation.append(node("p", `message ${entry.gate === "deny" || entry.gate === "stop" ? "message-warning" : ""}`, sentence(entry, products)))); conversation.scrollTop = conversation.scrollHeight;
   renderRecommendation(data); renderCart(data); renderIssues(data); renderStop(data);
   $("metric-step").textContent = String(state.step || 0); $("metric-tool").textContent = state.lastToolCall || "—"; $("metric-decision").textContent = englishReason(state.lastDecision, state.lastToolCall ? `${state.lastToolCall} completed safely` : "No decision yet"); $("metric-cost").textContent = `${state.cumulativeCost?.modelTokens || 0} tokens · $${Number(state.cumulativeCost?.estimatedUsd || 0).toFixed(6)}`;
   const audit = $("audit-timeline"); audit.replaceChildren(); [...timeline].reverse().forEach((entry) => audit.append(auditEntry(entry))); if (!timeline.length) audit.append(node("p", "empty", "No audit entries yet.")); $("raw-stop-report").textContent = data.stopReport ? JSON.stringify(data.stopReport, null, 2) : "No stop report.";
 }
 async function post(path, body) { const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) }); const result = await response.json(); if (!response.ok) window.alert(result.reason || result.error || "Request failed"); return result; }
+async function remove(path) { const response = await fetch(path, { method: "DELETE", headers: { "content-type": "application/json" }, body: "{}" }); const result = await response.json(); if (!response.ok) window.alert(result.error || "Request failed"); return response.ok ? result : null; }
 
 if (typeof document !== "undefined") {
   await loadShops();
   $("demo").onclick = async () => { $("task").value = (await fetch("/api/demo-user").then((r) => r.json())).task; }; $("start").onclick = () => post("/api/start", { task: $("task").value }); $("real-start").onclick = () => post("/api/start", { task: $("task").value, mode: "real" }); $("stop").onclick = () => post("/api/stop"); $("unlock").onclick = () => post("/api/unlock");
+  $("key-save").onclick = async () => { const input = $("api-key"); const response = await post("/api/key", { key: input.value }); if (response?.key) { input.value = ""; $("key-result").textContent = "Saved in server memory."; $("key-result").className = "key-result good"; renderKey(response.key); } };
+  $("key-test").onclick = async () => { $("key-result").textContent = "Testing…"; $("key-result").className = "key-result"; const response = await post("/api/key/test"); const text = { usable: "Key is usable.", rejected: "Key was rejected (401).", network_error: "Network error while testing the key." }[response?.result] || "Could not test the key."; $("key-result").textContent = text; $("key-result").className = `key-result ${response?.result === "usable" ? "good" : "bad"}`; };
+  $("key-forget").onclick = async () => { const response = await remove("/api/key"); if (response?.key) { $("api-key").value = ""; $("key-result").textContent = "Interface key forgotten."; $("key-result").className = "key-result"; renderKey(response.key); } };
   document.querySelectorAll("[data-tab]").forEach((button) => button.addEventListener("click", () => { document.querySelectorAll("[data-tab]").forEach((item) => item.classList.toggle("active", item === button)); $("concierge-page").hidden = button.dataset.tab !== "concierge"; $("audit-page").hidden = button.dataset.tab !== "audit"; }));
   const events = new EventSource("/api/events"); events.onopen = () => $("connection-dot").classList.add("online"); events.onerror = () => $("connection-dot").classList.remove("online"); events.onmessage = (event) => render(JSON.parse(event.data)); fetch("/api/status").then((response) => response.json()).then(render);
 }
