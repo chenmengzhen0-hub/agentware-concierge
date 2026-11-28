@@ -15,7 +15,7 @@ test("Ask starts a clean run and Adjust starts a separate follow-up run", async 
     const firstNew = await waitForNewRun(fixture.runsRoot, oldDir);
     const newState = await readState(firstNew);
     assert.equal(newState.taskContext, "long sports socks");
-    assert.deepEqual(newState.previousCart, [{ productId: "tee", title: "Women's T-shirt", variantId: "tee-v" }]);
+    assert.deepEqual(newState.previousCart, []); // a new task never carries the last cart as context; only Adjust does
     assert.deepEqual(newState.inCart?.includes("tee-v") ?? false, false);
     assert.equal((await readAudit(firstNew))[0]?.step, 1);
 

@@ -251,7 +251,7 @@ const server = createServer(async (request, response) => {
       const profile = body.useDemo ? (body.mode === "real" ? REAL_STORE_PROFILE : mockProfile()) : preferences.get();
       if (!profile) return json(response, 400, { accepted: false, reason: "Set your preferences or choose Alex's example first." });
       const generation = clearGeneration; let latest = await latestRun(); if (generation !== clearGeneration) latest = await latestRun();
-      const result = await service.startRun({ task, taskContext: task, profile, previousCart: cartWithTitles(latest.state), mode: body.mode === "real" ? "real" : "mock" }); await broadcast(); return json(response, result.accepted ? 202 : 409, result);
+      const result = await service.startRun({ task, taskContext: task, profile, previousCart: [], mode: body.mode === "real" ? "real" : "mock" }); await broadcast(); return json(response, result.accepted ? 202 : 409, result);
     }
     if (request.method === "POST" && url.pathname === "/api/follow-up") {
       if (service.isRunning()) return json(response, 409, { accepted: false, reason: "I'll use that after this round." });
