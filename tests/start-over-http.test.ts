@@ -656,3 +656,40 @@ function readAudit(runDir: string) { return readFile(join(runDir, "audit.jsonl")
 async function waitForNewRun(runsRoot: string, prior: string): Promise<string> { let found = ""; const priorName = prior.split(/[\\/]/).at(-1)!; await waitFor(async () => { const dirs = (await readdir(runsRoot, { withFileTypes: true })).filter((entry) => entry.isDirectory() && entry.name > priorName).map((entry) => join(runsRoot, entry.name)).sort(); found = dirs.at(-1) ?? ""; return Boolean(found && await readFile(join(found, "state.json"), "utf8").catch(() => "")); }); return found; }
 async function freePort(): Promise<number> { const blocker = createServer(); await new Promise<void>((resolve, reject) => { blocker.once("error", reject); blocker.listen(0, "127.0.0.1", resolve); }); const address = blocker.address(); assert(address && typeof address === "object"); await new Promise<void>((resolve) => blocker.close(() => resolve())); return address.port; }
 async function waitFor(check: () => boolean | Promise<boolean>): Promise<void> { const deadline = Date.now() + 15_000; while (!(await check())) { if (Date.now() > deadline) throw new Error("condition was not met in time"); await new Promise((resolve) => setTimeout(resolve, 25)); } }
+
+test("keyless Demo: a size button is the same as typing the size; nothing is added until then", async () => {
+  const fixture = await startFixture({ DEMO_TASK_FIXTURE: "1" });
+  try {
+    const submit = async (path: string, body: object = {}) => {
+      const response = await post(fixture.base, path, body);
+      if (response.status === 202) await waitFor(async () => !(await status(fixture.base)).running);
+      return { code: response.status, result: await status(fixture.base) };
+    };
+    // Someone else, no size: stop with general-chart buttons and an empty cart; no add_cart got through.
+    const asked = (await submit("/api/start", { task: "身高170 体重62kg的男士卫衣" })).result;
+    assert.equal(asked.state.status, "stopped");
+    assert.deepEqual(asked.state.profile.sizeOptions, ["S", "M"]);
+    assert.match(asked.stopReport.reason, /general men's size chart.*not this shop's own chart/);
+    assert.deepEqual(asked.state.cartSnapshot, []);
+    assert.ok(!asked.timeline.some((step: any) => step.action === "add_cart" && step.gate === "allow"));
+    // Not pressing a button: another message doesn't add anything either.
+    const other = await submit("/api/follow-up", { message: "navy please" });
+    assert.equal(other.code, 409);
+    assert.deepEqual(other.result.state.cartSnapshot, []);
+    // Pressing "Use M" posts the size to /api/start, exactly like typing it: only that piece, in that size.
+    const picked = (await submit("/api/start", { task: "M" })).result;
+    assert.deepEqual(picked.state.inCart, ["hoodie-m"]);
+
+    // With a cart already handed off, the button adds only the new piece and keeps the original line.
+    assert.equal((await post(fixture.base, "/api/start-over", {})).status, 200);
+    const first = (await submit("/api/start", { task: "男士T恤" })).result.state.inCart;
+    assert.equal(first.length, 1);
+    const pairAsked = (await submit("/api/start", { task: "身高170 体重62kg的男士T恤和刚才那件情侣" })).result;
+    assert.equal(pairAsked.state.status, "stopped");
+    assert.ok(pairAsked.state.profile.sizeOptions?.length);
+    const paired = (await submit("/api/start", { task: "M" })).result;
+    assert.equal(paired.state.inCart.length, 2, paired.state.finalSummary);
+    assert.equal(paired.state.inCart[0], first[0], "the original line is kept");
+    assert.match(paired.state.inCart[1], /-m$/, "only the new piece, in the picked size");
+  } finally { await fixture.close(); }
+});

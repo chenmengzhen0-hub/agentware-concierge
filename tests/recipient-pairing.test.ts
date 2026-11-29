@@ -8,8 +8,10 @@ import type { CartLine, CartRef, Product, SiteAdapter } from "../src/adapters/ty
 import { check } from "../src/gate.ts";
 import { ModelPlanner } from "../src/model-planner.ts";
 import { isPairingRequest, pairingChoices, pairingContext, pairingRules } from "../src/pairing.ts";
-import { taskProfile, taskSize } from "../src/preferences.ts";
+import { suggestedSizes, taskProfile, taskSize } from "../src/preferences.ts";
 import { candidateRanking } from "../src/recommendation.ts";
+// @ts-expect-error browser module has no TypeScript declaration
+import { sizeButtons } from "../public/concierge.js";
 import { RulePlanner } from "../src/rule-planner.ts";
 import { loadPolicy, Runner } from "../src/runner.ts";
 import { ConciergeService } from "../src/service.ts";
@@ -296,4 +298,28 @@ test("a size given for the new piece never relabels the handed-off line", () => 
   const rules = pairingRules(pair, false);
   assert.match(rules, /"size":"S"/);
   assert.match(rules, /target size applies to the new piece only/);
+});
+
+test("someone else's size: a general chart suggests sizes, says it isn't the shop's chart, and never picks one", () => {
+  const between = taskSize("身高180 体重70KG的男士连帽衫");
+  assert.equal(between.size, undefined);
+  assert.deepEqual(between.sizeOptions, ["M", "L"]);
+  assert.match(between.sizeClarification!, /general men's size chart.*M or L.*not this shop's own chart.*won't pick for you/);
+  assert.doesNotMatch(between.sizeClarification!, /size S\b/);
+  assert.deepEqual(suggestedSizes("给他买卫衣", 180, 75)?.sizes, ["L"]);
+  assert.deepEqual(suggestedSizes("给他买卫衣", 180)?.sizes, ["L", "XL"], "height only gives two sizes");
+  assert.deepEqual(suggestedSizes("for my girlfriend, a hoodie", undefined, 50)?.sizes, ["S", "M"], "weight only gives two sizes");
+  assert.deepEqual(suggestedSizes("给他买卫衣", 165, 85)?.sizes, ["S", "XL"], "height and weight that disagree give both ends");
+  assert.equal(taskSize("for my partner, a hoodie, 180 cm").sizeOptions, undefined, "unknown gender: just ask");
+  assert.equal(taskSize("男士连帽衫 L码").sizeOptions, undefined);
+  assert.equal(taskSize("身高180 体重70KG的男士连帽衫 L码").size, "L");
+});
+
+test("size buttons appear only while the size question is open", () => {
+  const reason = taskSize("身高180 体重70KG的男士连帽衫").sizeClarification;
+  const open = { status: "stopped", lastDecision: reason, profile: { sizeClarification: reason, sizeOptions: ["M", "L"] } };
+  assert.deepEqual(sizeButtons(open), ["M", "L"]);
+  assert.deepEqual(sizeButtons({ ...open, lastDecision: "Something else." }), []);
+  assert.deepEqual(sizeButtons({ ...open, status: "waiting_for_human" }), []);
+  assert.deepEqual(sizeButtons(undefined), []);
 });
