@@ -2,7 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 // Browser module is intentionally plain JavaScript.
 // @ts-expect-error no declaration file for the browser module
-import { timelineMessage } from "../public/concierge.js";
+import { englishReason, timelineMessage } from "../public/concierge.js";
+
+test("the web console shows Press Unlock for a shared CLI emergency stop", () => {
+  assert.equal(
+    englishReason("You pressed Emergency stop. Nothing was bought; the cart has: nothing. Run npm run unlock to continue this task.", ""),
+    "You pressed Emergency stop. Nothing was bought; the cart has: nothing. Press Unlock to continue this task.",
+  );
+});
 import { check } from "../src/gate.ts";
 
 const products = new Map([["gid://shopify/Product/1", { title: "Women's tee", variants: [{ id: "gid://shopify/ProductVariant/2", title: "S / Olive" }] }]]);

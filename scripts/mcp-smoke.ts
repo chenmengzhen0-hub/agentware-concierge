@@ -94,7 +94,7 @@ try {
   try {
     const afterEmergency = await call("concierge_search", { site: "mock.shop", query: "t-shirt", reason: "smoke: should be stopped" });
     assert.equal(afterEmergency.isError, true, afterEmergency.text);
-    assert.match(afterEmergency.text, /急停/);
+    assert.match(afterEmergency.text, /Emergency stop is on/);
   } finally {
     await rm(join(runsRoot, "STOP"), { force: true });
   }

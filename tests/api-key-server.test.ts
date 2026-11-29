@@ -8,7 +8,8 @@ import { join } from "node:path";
 test("key routes expose metadata only and reject foreign or malformed mutations", async () => {
   const port = 34000 + Math.floor(Math.random() * 1000);
   const runsRoot = await mkdtemp(join(tmpdir(), "concierge-key-server-"));
-  const env: NodeJS.ProcessEnv = { ...process.env, PORT: String(port), RUNS_ROOT: runsRoot, MODEL: "scripted" };
+  const env: NodeJS.ProcessEnv = { ...process.env, PORT: String(port), RUNS_ROOT: runsRoot };
+  delete env.MODEL;
   delete env.DEEPSEEK_API_KEY; delete env.MODEL_API_KEY; delete env.MODEL_PROTOCOL; delete env.MODEL_BASE_URL; delete env.MODEL_NAME;
   const child = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], { cwd: process.cwd(), env, stdio: ["ignore", "pipe", "pipe"] });
   const output: string[] = [];

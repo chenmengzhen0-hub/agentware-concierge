@@ -17,7 +17,7 @@ test("HTTP STOP survives process restart and refuses every write entry", async (
   async function boot() {
     const output: string[] = [];
     child = spawn(process.execPath, ["--import", "./tests/fixtures/offline-demo-shop.mjs", "--import", "tsx", "src/server.ts"], {
-      stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PORT: String(port), RUNS_ROOT: runsRoot, MODEL: "scripted" },
+      stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PORT: String(port), RUNS_ROOT: runsRoot, MODEL: "scripted", MODEL_API_KEY: "", DEEPSEEK_API_KEY: "sk-scripted-test-1234567890" },
     });
     child.stdout!.on("data", (chunk) => output.push(String(chunk)));
     await waitFor(() => output.join("").includes(base));
@@ -36,6 +36,7 @@ test("HTTP STOP survives process restart and refuses every write entry", async (
     await boot();
     const status = await fetch(base + "/api/status").then(r => r.json());
     assert.equal(status.emergencyStop, true);
+    assert.deepEqual(status.key, { hasKey: false, source: "none", model: "scripted" });
     for (const [path, body, method] of [
       ["/api/start", { task: "find a matching set", pairing: true }],
       ["/api/follow-up", { message: "find matching leggings", pairing: true }],
@@ -61,7 +62,7 @@ test("HTTP STOP survives process restart and refuses every write entry", async (
       cli.stderr.on("data", chunk => { error += chunk; });
       const code = await new Promise(resolve => cli.once("close", resolve));
       assert.equal(code, 1, command);
-      assert.match(error, /press Unlock first/, command);
+      assert.match(error, /npm run unlock/, command);
     }
     assert.deepEqual(await readdir(runsRoot), ["STOP"]);
     assert.equal((await send("/api/unlock")).status, 200);

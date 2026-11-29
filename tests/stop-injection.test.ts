@@ -71,8 +71,19 @@ test("while stopped, a planner pushed by injected text to unlock / add_cart gets
   assert.equal(state.cumulativeCost.estimatedUsd, 0);
   const report = await readFile(join(runner.runDir, "stop-report.md"), "utf8");
   assert.match(report, /You pressed Emergency stop/);
+  assert.match(report, /Press Unlock to continue/);
   assert.doesNotMatch(report, /false alarm|unlock and finish/i);
   assert.doesNotMatch(String(state.lastDecision), /false alarm/i);
+});
+
+test("a CLI run stopped by the emergency lock reports the terminal unlock command", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-cli-stop-"));
+  await setStop(root);
+  const runner = new Runner({ planner: { async next() { return null; } }, adapter: shop(INJECTED), runsRoot: root, unlockWithCli: true });
+  const state = await runner.run();
+  assert.equal(state.status, "stopped");
+  assert.match(state.lastDecision ?? "", /Run npm run unlock to continue/);
+  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /Run npm run unlock to continue/);
 });
 
 // Blind red-team round 1 (BR-22): every shop page wall was reported as "the shop asked me to log in".
