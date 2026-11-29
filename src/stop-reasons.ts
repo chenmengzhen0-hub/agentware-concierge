@@ -49,6 +49,16 @@ export function assortmentStop(shop: string, category: string, alternatives: str
   return `${shop} doesn't sell ${category}. It has: ${alternatives.join(", ")}. Try one of those, or add a model key for real shops.`;
 }
 
+export function unknownDemoItemStop(shop: string, task: string, alternatives: string[]): string {
+  const item = /护腕|\bwrist[ -]?bands?\b/i.test(task) ? "wristbands" :
+    /瑜伽垫|\byoga mats?\b/i.test(task) ? "yoga mats" : undefined;
+  if (item) return assortmentStop(shop, item, alternatives);
+  const clarify = "Tell me what you want to buy.";
+  if (!task.trim() || /便宜|浅色|深色|轻一点|\b(?:cheap(?:er)?|lighter|darker|casual|affordable|colou?r)\b/i.test(task))
+    return `${clarify} ${shop} needs an item category. It has: ${alternatives.join(", ")}.`;
+  return `${assortmentStop(shop, "that item", alternatives)} ${clarify}`;
+}
+
 function missingCategory(shop: string, category: string, knownAbsent: boolean): string {
   if (shop === "TALA and AYBL" || shop === "AYBL and TALA") return `Neither TALA nor AYBL sells ${category}.`;
   return knownAbsent ? `${shop} doesn't sell ${category}.` : `I couldn't find ${category} at ${shop}.`;

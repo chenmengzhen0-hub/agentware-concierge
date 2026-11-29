@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
+import alexDemo from "../fixtures/demo-user.json" with { type: "json" };
 // @ts-expect-error browser module has no TypeScript declaration
 import { addAnywayLabel } from "../public/concierge.js";
 
@@ -189,7 +190,7 @@ for (const scenario of ["official first", "strict fallback", "official by consen
       await fixture.stop();
       restarted = await startFixture({}, fixture.runsRoot);
       assert.equal((await status(restarted.base)).state.checkoutUrl, stored.checkoutUrl);
-      assert.equal((await post(restarted.base, "/api/start", { useDemo: true })).status, 202);
+      assert.equal((await post(restarted.base, "/api/start", { useDemo: true, task: alexDemo.task })).status, 202);
       await waitFor(async () => !(await status(restarted!.base)).running);
       const two = await status(restarted.base);
       assert.equal(two.state.checkoutUrl, "https://checkout.mock.shop/test");
@@ -433,6 +434,39 @@ test("Demo catalog tasks buy only matching items and explain unsupported request
   } finally { await fixture.close(); }
 });
 
+test("keyless API never replays Alex for unknown items, adjustments, pairing or after Start over", async () => {
+  const fixture = await startFixture({ DEMO_TASK_FIXTURE: "1" });
+  try {
+    const submit = async (path: string, body: object = {}) => {
+      assert.equal((await post(fixture.base, path, body)).status, 202);
+      await waitFor(async () => !(await status(fixture.base)).running);
+      return status(fixture.base);
+    };
+    const stopped = (result: any, reason: RegExp, cart: string[] = [], resumed = false) => {
+      assert.equal(result.state.status, "stopped");
+      assert.deepEqual(result.state.cartSnapshot.map((line: any) => line.variantId), cart);
+      assert.match(result.stopReport.reason, reason);
+      assert.match(result.stopReport.reason, /It has: t-shirts, hoodies, .* sunglasses\./);
+      assert.ok(result.timeline.every((step: any) => step.action === "stop" || (resumed && step.action === "verify_cart")));
+    };
+    stopped(await submit("/api/start", { task: "护腕" }), /doesn't sell wristbands/);
+    await submit("/api/stop");
+    stopped(await submit("/api/unlock"), /doesn't sell wristbands/, [], true);
+    stopped(await submit("/api/follow-up", { message: "yoga mat" }), /doesn't sell yoga mats/);
+    stopped(await submit("/api/start", { task: "something casual" }), /tell me what you want to buy/i);
+    assert.deepEqual((await submit("/api/start", { task: "卫衣" })).state.inCart, ["hoodie-s"]);
+    stopped(await submit("/api/start", { task: "wristband to go with this hoodie" }), /doesn't sell wristbands/, ["hoodie-s"]);
+    assert.deepEqual((await submit("/api/start", { task: "卫衣" })).state.inCart, ["hoodie-s"]);
+    stopped(await submit("/api/follow-up", { message: "to go with this" }), /tell me what you want to buy|doesn't sell that item/i, ["hoodie-s"]);
+    assert.equal((await post(fixture.base, "/api/start-over", {})).status, 200);
+    stopped(await submit("/api/start", { task: "瑜伽垫", useDemo: true }), /doesn't sell yoga mats/);
+    stopped(await submit("/api/start", { task: "wristband to go with this T-shirt" }), /doesn't sell wristbands/);
+    stopped(await submit("/api/start", { useDemo: true }), /tell me what you want to buy/i);
+    const almostAlex = await submit("/api/start", { task: alexDemo.task + " ", useDemo: true });
+    assert.equal(almostAlex.timeline.find((step: any) => step.action === "search")?.params.query, "t-shirt");
+  } finally { await fixture.close(); }
+});
+
 for (const [name, task, reason, extraEnv] of [
   ["sold out", "leggings, size L, under CAD 20", /has leggings, but every size is sold out right now.*it also has:.*hoodies.*add a model key/, { DEMO_LEGGINGS_SOLD_OUT: "1" }],
   ["wrong size", "leggings, size L, under CAD 20", /none in size L/, {}],
@@ -455,7 +489,7 @@ test("the expanded Demo catalog does not change the original unfiltered candidat
   const fixture = await startFixture({ DEMO_TASK_FIXTURE: "1" });
   try {
     const alex = JSON.parse(await readFile(join(process.cwd(), "fixtures", "demo-user.json"), "utf8"));
-    for (const request of [{ task: "something casual" }, { task: alex.task, useDemo: true }]) {
+    for (const request of [{ task: alex.task }, { task: alex.task, useDemo: true }]) {
       assert.equal((await post(fixture.base, "/api/start", request)).status, 202);
       await waitFor(async () => !(await status(fixture.base)).running);
       const result = await status(fixture.base);

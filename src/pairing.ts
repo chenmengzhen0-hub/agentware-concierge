@@ -24,7 +24,7 @@ const categories = [
   [/skirts?|裙/i, "skirt"], [/socks?|袜/i, "socks"],
 ] as const;
 
-function pairingTarget(request: string): string {
+export function pairingTarget(request: string): string {
   return (request.match(/(?:配[一两]?[条件双]|配套的)\s*(.+)$/)?.[1] ??
     request.split(/\b(?:to go with|goes with|go with|pair with|to match|matching (?=(?:this|that|these|those|my|your)\b))\b|搭配(?=这|那)/i)[0]!).trim();
 }
@@ -77,8 +77,8 @@ export function pairingContext(state: any, request: string): PairingContext {
   const target = pairingTarget(request);
   const category = shop === "mock.shop" && items.length
     ? shoppingCategory(target) ?? (!target || /^(?:find|add|get|buy)?\s*(?:me\s+)?(?:a\s+)?(?:something|a match|matching piece|something matching)?\s*$|^(?:配套|搭配|配套的|找个配套的|配一件)$/i.test(target)
-      ? (shoppingCategory(items[0]!.name) === "t-shirts" ? "sweatpants" : "t-shirts")
-      : "the requested item")
+      ? (shoppingCategory(items[0]!.name) === "t-shirts" ? "sweatpants" : "")
+      : target)
     : requestedCategory(request);
   return { items, request, category, shop, remaining: Math.max(0, Number((state.profile?.cartMax - (state.cartTotal ?? 0)).toFixed(2))) };
 }

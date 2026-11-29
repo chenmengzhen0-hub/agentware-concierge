@@ -22,7 +22,7 @@ test("DeepSeek planner turns a recorded tool call into a validated runner-owned-
 
 test("two invalid model tool calls switch to the fixed planner without retrying forever", async () => {
   let calls = 0;
-  const planner = new DeepSeekPlanner({ apiKey: "test-only", fetcher: async () => { calls++; return response("complete_checkout", { reason: "pay" }); } });
+  const planner = new DeepSeekPlanner({ apiKey: "test-only", taskContext: "cotton T-shirt", fetcher: async () => { calls++; return response("complete_checkout", { reason: "pay" }); } });
   const action = await planner.next([]);
   assert.equal(calls, 2);
   assert.equal(action?.type, "search");
@@ -31,7 +31,7 @@ test("two invalid model tool calls switch to the fixed planner without retrying 
 
 test("the model can never emit the human-only remove_cart action (no self-switch)", async () => {
   let calls = 0;
-  const planner = new DeepSeekPlanner({ apiKey: "test-only", fetcher: async () => { calls++; return response("remove_cart", { productId: "p", lineIds: ["l"], reason: "switch" }); } });
+  const planner = new DeepSeekPlanner({ apiKey: "test-only", taskContext: "cotton T-shirt", fetcher: async () => { calls++; return response("remove_cart", { productId: "p", lineIds: ["l"], reason: "switch" }); } });
   const action = await planner.next([]);
   assert.equal(calls, 2);
   assert.equal(action?.type, "search");

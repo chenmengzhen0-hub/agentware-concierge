@@ -28,7 +28,6 @@ import { isPairingRequest } from "./pairing.ts";
 import type { StartRequest } from "./service.ts";
 import { publicHandoff, readHandoffs, runNames } from "./handoff.ts";
 import demoUser from "../fixtures/demo-user.json" with { type: "json" };
-import { shoppingCategory } from "./knowledge/categories.ts";
 
 const root = process.cwd();
 const runsRoot = configuredRunsRoot();
@@ -41,7 +40,7 @@ let clearedAtMemory = "";
 let historicalCartNotice: string | undefined;
 let historicalCartStopped = false;
 
-function pairingProfile(state: import("./runner.ts").RunState, task: string, keyless: boolean) {
+function followUpProfile(state: import("./runner.ts").RunState, task: string, keyless: boolean) {
   if (!keyless || state.mode !== "mock" || !state.profile) return state.profile;
   const saved = preferences.get();
   // Alex's cotton requirement described the tee. Don't impose it on a newly requested piece.
@@ -54,16 +53,17 @@ function pairingProfile(state: import("./runner.ts").RunState, task: string, key
 function plannerFor(shop: PlanningShop, task: string, realMode: boolean, selectedProfile?: any, roundSummary?: string, holdBack?: boolean, pairing?: StartRequest["pairing"], adjustment?: string): Planner {
   const config = apiKeys.config();
   const useModel = process.env.MODEL !== "scripted" && Boolean(config);
-  const defaultSearch = !realMode && !pairing && (task === demoUser.task || !shoppingCategory(task));
+  const defaultSearch = !realMode && !pairing && adjustment === undefined && task === demoUser.task;
   const profile = selectedProfile ?? (realMode ? REAL_STORE_PROFILE : defaultSearch || useModel ? mockProfile() : DEMO_TASK_PROFILE);
   if (!useModel) return new RulePlanner({ shop, profile: realMode ? { size: "S", ...profile } : profile, task: adjustment ?? task, pairing, holdBack,
-    adjustmentOnly: Boolean(adjustment), ...(defaultSearch ? ALEX_RULE_INPUT : {}), ...(adjustment ? { query: adjustment } : {}) });
+    adjustmentOnly: Boolean(adjustment), ...(defaultSearch ? ALEX_RULE_INPUT : {}), ...(realMode && adjustment ? { query: adjustment } : {}) });
   return new ModelPlanner({
     protocol: config!.protocol,
     baseUrl: config!.baseUrl,
     model: config!.model,
     apiKey: config!.apiKey,
     taskContext: task,
+    adjustment: realMode ? undefined : adjustment,
     roundSummary,
     realMode,
     shop,
@@ -81,14 +81,17 @@ const service = new ConciergeService({
     const humanCartEdit = Boolean(request?.removeItem || request?.recheck || request?.addSuggested);
     const pairing = request?.pairing ?? request?.resume?.state?.pairing;
     const holdBack = request?.holdBack ?? request?.resume?.state?.holdBack ?? false;
-    const selectedProfile = request?.profile ?? request?.resume?.state?.profile ?? (real ? REAL_STORE_PROFILE : undefined);
+    const taskContext = request?.taskContext ?? request?.task ?? request?.resume?.state?.taskContext ?? "";
+    const adjustment = request?.adjustment ?? request?.resume?.state?.adjustment;
+    const followUp = request?.followUp ?? request?.resume?.state?.followUp;
+    const selectedProfile = request?.profile ?? request?.resume?.state?.profile ??
+      (real ? REAL_STORE_PROFILE : taskContext === demoUser.task ? mockProfile() : DEMO_TASK_PROFILE);
     // The pairing search needs to see the official price even when that item can't be added.
     // This affects discovery only; neither a listing nor a model action gets extra Gate budget.
     const searchMax = pairing ? null : real ? Math.floor(selectedProfile.perItemMax * (holdBack ? 100 : 110) + 1e-7) : undefined;
     const adapter = real ? new ShopMcpRouter(searchMax) : new MockShopAdapter(undefined, humanCartEdit || Boolean(pairing));
-    const taskContext = request?.taskContext ?? request?.task ?? request?.resume?.state?.taskContext;
-    let planner: Planner = plannerFor(adapter, taskContext || (real ? "clothing" : demoUser.task),
-      real, selectedProfile, request?.roundSummary, holdBack, pairing, request?.followUp && !pairing ? request.adjustment : undefined);
+    let planner: Planner = plannerFor(adapter, real && !taskContext ? "clothing" : taskContext,
+      real, selectedProfile, request?.roundSummary, holdBack, pairing, followUp && !pairing ? adjustment : undefined);
     if (request?.addSuggested && request?.resume) {
       const profile = selectedProfile ?? loadProfile();
       const product = request.resume.state.observed?.[request.addSuggested.productId];
@@ -142,7 +145,7 @@ const service = new ConciergeService({
       profile: selectedProfile ?? (real ? REAL_STORE_PROFILE : undefined), taskContext,
       previousCart: request?.previousCart,
       pairing, holdBack, confirmOverBudget: request?.addSuggested?.confirmOverBudget,
-      followUp: request?.followUp, followUpFrom: request?.followUpFrom, adjustment: request?.adjustment, mode: real ? "real" : "mock",
+      followUp, followUpFrom: request?.followUpFrom, adjustment, mode: real ? "real" : "mock",
       allowVerifiedEmpty: humanCartEdit,
       resumeAfterUnlock: Boolean(request?.resume && !request?.followUp && !request?.addSuggested && !request?.removeItem && !request?.switchTo && !request?.recheck), resumeFrom: request?.resume?.state,
       slowMs: Number(process.env.SLOW_MS ?? 0),
@@ -372,14 +375,14 @@ const server = createServer(async (request, response) => {
       apiKeys.forget(); await broadcast(); return json(response, 200, { key: apiKeys.status() });
     }
     if (request.method === "POST" && url.pathname === "/api/start") {
-      const parsed = await readJsonBody(request); const task = typeof parsed.task === "string" ? parsed.task.trim() : "";
-      // No model key (a judge's first run): Ask uses the fixed demo flow on the Demo shop and never touches a real store.
+      const parsed = await readJsonBody(request); const task = typeof parsed.task === "string" ? parsed.task : "";
+      // No model key: Ask uses the Demo shop, but only Alex's exact task uses the fixed demo search.
       // The fixed real-store flow stays available only as `npm run demo:real`.
       const keyless = !apiKeys.config() || process.env.MODEL === "scripted";
       const body = keyless ? { ...parsed, mode: "mock" } : parsed;
       const { mode } = resolveStartMode(body);
       const saved = preferences.get();
-      const profile = keyless && task !== demoUser.task && shoppingCategory(task)
+      const profile = mode === "mock" && task !== demoUser.task
         ? taskProfile(task, { ...(saved ?? DEMO_TASK_PROFILE), currency: "CAD" })
         : resolveProfile({ ...body, task }, saved);
       const holdBack = body.holdBack === true;
@@ -392,7 +395,7 @@ const server = createServer(async (request, response) => {
         if (state?.status === "waiting_for_human" && state.cartSnapshot?.length) {
           const cartRef = latest.runDir && readActiveCart(runsRoot, latest.runDir, state.cartRef);
           if (!cartRef || !cartRef.cartId || cartRef.shop !== state.cartRef?.shop) return json(response, 409, { accepted: false, reason: "I can't restore your last cart. Re-check it before adding a match." });
-          result = await service.startFollowUp({ ...state, profile: pairingProfile(state, task, keyless), cartRef, cartSnapshot: cartWithTitles(state) }, task, latest.runDir, holdBack, true,
+          result = await service.startFollowUp({ ...state, profile: followUpProfile(state, task, keyless), cartRef, cartSnapshot: cartWithTitles(state) }, task, latest.runDir, holdBack, true,
             profile.gender ? { gender: profile.gender, genderSource: profile.genderSource } : undefined);
         }
       }
@@ -408,7 +411,7 @@ const server = createServer(async (request, response) => {
       const pairing = isPairingRequest(addition) && state.status === "waiting_for_human" && Boolean(state.cartSnapshot?.length);
       const local = latest.runDir ? readActiveCart(runsRoot, latest.runDir, state.cartRef) : undefined;
       if (pairing && (!local?.cartId || local.shop !== state.cartRef?.shop)) return json(response, 409, { accepted: false, reason: "I can't restore your last cart. Re-check it before adding a match." });
-      const profile = pairing ? pairingProfile(state, addition, !apiKeys.config() || process.env.MODEL === "scripted") : state.profile;
+      const profile = followUpProfile(state, addition, !apiKeys.config() || process.env.MODEL === "scripted");
       const result = await service.startFollowUp({ ...state, profile, cartRef: local ?? state.cartRef, cartSnapshot: cartWithTitles(state) }, addition, latest.runDir, typeof body.holdBack === "boolean" ? body.holdBack : undefined, pairing);
       await broadcast(); return json(response, result.accepted ? 202 : 409, result);
     }

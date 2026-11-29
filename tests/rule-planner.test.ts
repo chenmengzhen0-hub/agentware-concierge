@@ -3,11 +3,66 @@ import assert from "node:assert/strict";
 import { RulePlanner } from "../src/planner.ts";
 import type { Planner, PlannerFeedback } from "../src/planner.ts";
 import type { Action } from "../src/actions.ts";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Runner } from "../src/runner.ts";
 import { FixtureShop } from "./redteam/fixture-shop.ts";
+import { DEMO_CATALOG, MockShopAdapter } from "../src/adapters/mockshop.ts";
+import { DEMO_TASK_PROFILE } from "../src/profiles.ts";
+import { ModelPlanner } from "../src/model-planner.ts";
+import { humanUnlock, setStop } from "../src/stop.ts";
+
+for (const [task, reason] of [
+  ["护腕", /doesn't sell wristbands/],
+  ["wristband", /doesn't sell wristbands/],
+  ["瑜伽垫", /doesn't sell yoga mats/],
+  ["yoga mat", /doesn't sell yoga mats/],
+  ["便宜点的", /tell me what you want to buy/i],
+  ["浅色的", /tell me what you want to buy/i],
+] as const) {
+  test(`keyless Demo stops without shopping: ${task}`, async () => {
+    const runsRoot = await mkdtemp(join(tmpdir(), "concierge-keyless-"));
+    const adapter = MockShopAdapter.forTest({});
+    const profile = DEMO_TASK_PROFILE;
+    const planner = () => new RulePlanner({ shop: adapter, task, profile });
+    const runner = new Runner({ planner: planner(), adapter, profile, taskContext: task, runsRoot, mode: "mock" });
+    const state = await runner.run();
+    assert.equal(state.status, "stopped");
+    assert.deepEqual(state.cartSnapshot, []);
+    const report = await readFile(join(runner.runDir, "stop-report.md"), "utf8");
+    assert.match(report, reason);
+    assert.ok(report.includes(`It has: ${Object.keys(DEMO_CATALOG).join(", ")}.`));
+    assert.deepEqual((await readFile(join(runner.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map(line => JSON.parse(line).action), ["stop"]);
+    if (task !== "护腕") return;
+    await setStop(runsRoot);
+    await humanUnlock(runsRoot);
+    const resumed = new Runner({ planner: planner(), adapter, profile, taskContext: task, runsRoot, runDir: runner.runDir,
+      mode: "mock", resumeAfterUnlock: true, resumeFrom: state });
+    const after = await resumed.run();
+    assert.equal(after.status, "stopped");
+    assert.deepEqual(after.cartSnapshot, []);
+    assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), reason);
+    const audit = (await readFile(join(runner.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map(line => JSON.parse(line).action);
+    assert.ok(audit.every(action => action === "stop" || action === "verify_cart"), JSON.stringify(audit));
+  });
+}
+
+test("Demo model fallback cannot invent a task or reuse a tee from the previous round", async () => {
+  for (const [taskContext, adjustment, reason] of [
+    [undefined, undefined, /tell me what you want to buy/i],
+    ["wristband", undefined, /doesn't sell wristbands/],
+    ["cotton T-shirt\nAdditional request: a yoga mat", "a yoga mat", /doesn't sell yoga mats/],
+  ] as const) {
+    const planner = new ModelPlanner({
+      protocol: "openai", baseUrl: "https://fixture.invalid", model: "offline", apiKey: "fixture",
+      fetcher: async () => new Response("{}"), taskContext, adjustment,
+    });
+    const action = await planner.next([]);
+    assert.equal(action?.type, "stop");
+    assert.match(action.reason, reason);
+  }
+});
 
 for (const [task, required, expected] of [
   ["普通连帽衫，不需要显身材", "Show my shape", "plain"],
