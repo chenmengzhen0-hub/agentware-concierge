@@ -7,6 +7,28 @@ export interface GenderEvidence { gender: StyleGender; reason: string; /** weak 
 const women = /\b(?:women(?:['’]s)?|womens|ladies|female)\b/i;
 const men = /\b(?:men(?:['’]s)?|mens|male)\b/i;
 
+const recipientWords = {
+  men: ["他|男朋友|老公|爸|父亲|儿子|哥哥|弟弟|丈夫|先生|男友|兄弟|爷爷|外公|侄子|外甥(?!女)", "him|boyfriend|husband|dad|father|son|brother|grandpa|grandfather|nephew"],
+  women: ["她|女朋友|老婆|妈|母亲|女儿|姐姐|妹妹|妻子|太太|女友|闺蜜|奶奶|外婆|侄女|外甥女", "her|girlfriend|wife|mom|mum|mother|daughter|sister|grandma|grandmother|niece"],
+  unknown: ["别人|朋友|家人|爱人|伴侣|对象|同事|同学|室友|老板|孩子|宝宝", "someone(?: else)?|partner|friend|child(?:ren)?|colleague|co-?worker|boss|roommate|flatmate|kids?|baby"],
+} as const;
+type Recipient = keyof typeof recipientWords;
+const groups = Object.keys(recipientWords) as Recipient[];
+const words = (language: 0 | 1) => groups.map(group => recipientWords[group][language]).join("|");
+const recipientPattern = new RegExp(
+  String.raw`(?:给|替|帮|送)\s*[我你他她]?的?\s*(${words(0)})|\bfor\s+(?:(?:my|a|our|their|his|her)\s+)?(${words(1)})\b|(男朋友|老公|女朋友|老婆|[他她](?=的|穿))`, "gi");
+const exactWords = groups.map(group => ({
+  group, patterns: recipientWords[group].map(words => new RegExp("^(?:" + words + ")$", "i")),
+}));
+export function otherRecipient(task: string): Recipient | undefined {
+  const matches = new Set<Recipient>();
+  for (const [, zh, en, implicit] of task.matchAll(recipientPattern)) {
+    const match = exactWords.find(words => words.patterns[en ? 1 : 0]!.test((en ?? zh ?? implicit)!));
+    if (match) matches.add(match.group);
+  }
+  return matches.size > 1 ? "unknown" : matches.values().next().value;
+}
+
 export function inferGender(task: string, preferences: string[]): GenderProfile {
   const choose = (w: boolean, m: boolean): StyleGender | undefined => w === m ? undefined : w ? "women" : "men";
   // "no men's cuts" / 不要男款 rules a style out; it is not a request for that style.
@@ -20,6 +42,9 @@ export function inferGender(task: string, preferences: string[]): GenderProfile 
     const gender = choose(taskWomen, taskMen);
     return gender ? { gender, genderSource: "task" } : {};
   }
+  // Shopping for someone else: their gender comes from who they are, never from her own saved notes.
+  const recipient = otherRecipient(task);
+  if (recipient) return recipient === "unknown" ? {} : { gender: recipient, genderSource: "task" };
   const notes = preferences.join("\n");
   const gender = choose(women.test(notes) || /女|文胸|内衣|內衣|小胸|\b(?:bra|she|her|\d{2}\s*[a-h])\b/i.test(notes),
     men.test(notes) || /男|\b(?:he|his|beard)\b/i.test(notes));
