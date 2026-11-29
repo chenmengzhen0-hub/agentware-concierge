@@ -191,6 +191,17 @@ test("a negated style in the task ('no men's cuts', 不要男款) rules that sty
   assert.equal(styleDenial("women", styleEvidence("Women's T-shirt", "Organic cotton")), undefined);
 });
 
+test("buying for someone else takes their gender from who they are, never from her own saved notes", async () => {
+  const { inferGender } = await import("../src/product-gender.ts");
+  const hers = ["sensitive skin, small bust, bra 75A, wears size S"];
+  assert.deepEqual(inferGender("a hoodie for my boyfriend, 180cm 75kg", hers), { gender: "men", genderSource: "task" });
+  assert.deepEqual(inferGender("a hoodie for my boyfriend, 180cm 75kg\nAdditional request: size L", hers), { gender: "men", genderSource: "task" });
+  assert.deepEqual(inferGender("给我老公买件卫衣", hers), { gender: "men", genderSource: "task" });
+  assert.deepEqual(inferGender("a tee for my sister", []), { gender: "women", genderSource: "task" });
+  assert.deepEqual(inferGender("a hoodie for my partner", hers), {});
+  assert.deepEqual(inferGender("a hoodie for me", hers), { gender: "women", genderSource: "inferred" });
+});
+
 test("deepseek-v4-pro is never sent a product photo (it can't read images)", async () => {
   const { ModelPlanner } = await import("../src/model-planner.ts");
   let calls = 0;
