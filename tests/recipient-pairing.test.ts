@@ -8,11 +8,13 @@ import type { CartLine, CartRef, Product, SiteAdapter } from "../src/adapters/ty
 import { check } from "../src/gate.ts";
 import { ModelPlanner } from "../src/model-planner.ts";
 import { isPairingRequest, pairingChoices, pairingContext, pairingRules } from "../src/pairing.ts";
-import { taskProfile } from "../src/preferences.ts";
+import { taskProfile, taskSize } from "../src/preferences.ts";
+import { candidateRanking } from "../src/recommendation.ts";
 import { RulePlanner } from "../src/rule-planner.ts";
 import { loadPolicy, Runner } from "../src/runner.ts";
 import { ConciergeService } from "../src/service.ts";
 import { resolveProfile } from "../src/start-request.ts";
+import { selectionStop } from "../src/stop-reasons.ts";
 
 const domain = "wearetala.myshopify.com";
 const at = { domain, site: "TALA" } as const;
@@ -105,6 +107,76 @@ test("pairing wording includes references to the last item, but a fresh matching
     assert.equal(isPairingRequest(request), true, request);
   assert.equal(isPairingRequest("a new matching set"), false);
   assert.equal(isPairingRequest("a new matching set for my boyfriend in size L"), false);
+});
+
+test("P1-2: quantity and ordinary matches do not mean cart pairing", () => {
+  for (const task of ["matching one", "to match the last one", "a couple hoodie", "情侣", "a hoodie that goes with this",
+    "a couple of socks to go with this", "a matching hoodie within my budget"])
+    assert.equal(isPairingRequest(task), true, task);
+  for (const task of ["a couple of socks", "couple of socks", "a hoodie to match my budget", "match the price", "match my size", "match the description"])
+    assert.equal(isPairingRequest(task), false, task);
+});
+
+test("P1-1: unsupported or unlisted real-shop pairings preserve the original cart", async t => {
+  for (const [item, expected] of [["wristband", "wristband"], ["yoga mat", "yoga mat"], ["socks", "socks"]]) {
+    const runsRoot = await offline(t);
+    const { adapter, lines } = shop([original]);
+    const task = `a matching ${item}`;
+    const profile = resolveProfile({ task }, undefined);
+    const cartRef = { shop: domain, cartId: "original-cart" };
+    const previous = { cartRef, cartSnapshot: [{ ...original, title: "Pebble Hoodie - Oat", variantTitle: "S / Oat" }], cartTotal: 22, profile };
+    const pairing = pairingContext(previous, task);
+    const result = await new Runner({ adapter, runsRoot, mode: "real", taskContext: task, profile, pairing, followUp: true,
+      previousCart: previous.cartSnapshot, followUpFrom: { cartRef, inCart: [original.variantId], cartTotal: 22 },
+      planner: new RulePlanner({ shop: adapter, task, profile, pairing }) }).run();
+    assert.equal(result.status, "stopped");
+    assert.equal(result.lastDecision, `TALA doesn't sell ${expected}.`);
+    assert.deepEqual((result.cartSnapshot as CartLine[]).map(line => line.variantId), [original.variantId]);
+    assert.deepEqual(lines, [original]);
+    const { timeline } = await new ConciergeService({ runsRoot, runFactory: () => { throw new Error("read only"); } }).latest();
+    assert.ok(!timeline.some(e => e.action === "add_cart" && e.gate === "allow"));
+    if (item !== "socks") assert.deepEqual(timeline.map(e => e.action), ["stop"]);
+  }
+});
+
+test("P1-1: only implicit pieces inherit the anchor category", () => {
+  const state = { cartRef: { shop: domain }, profile: { cartMax: 100 }, cartSnapshot: [
+    { ...original, title: "Pebble Hoodie - Oat", variantTitle: "S / Oat" },
+  ] };
+  for (const task of ["matching one", "a match", "同款", "情侣款", "配一件", "matching one in blue", "配一件给我丈夫"])
+    assert.equal(pairingContext(state, task).category, "hoodie", task);
+  assert.equal(pairingContext(state, "matching wristband that goes with this hoodie").category, "wristband");
+  assert.equal(pairingContext(state, "matching jackets").category, "jackets");
+});
+
+test("P1-3: a matching size priced in another currency names both currencies", () => {
+  const profile = { required: [], avoided: [], currency: "GBP", perItemMax: 50, cartMax: 100, size: "S" };
+  const usd = { ...product, variants: [{ ...product.variants[0]!, currency: "USD" }] };
+  assert.equal(selectionStop("TALA", "hoodies", [usd], profile, candidateRanking("hoodie", profile)),
+    "The prices are in USD, but your budget is in GBP, so I can't compare them.");
+});
+
+test("P1-4: common recipient terms never inherit the shopper's size", () => {
+  for (const recipient of "丈夫 先生 爱人 伴侣 对象 男友 女友 妻子 太太 同事 同学 室友 老板 闺蜜 兄弟 孩子 宝宝 爷爷 奶奶 外公 外婆 侄子 侄女 外甥".split(" "))
+    for (const verb of ["给", "帮", "替", "送"]) {
+      const task = `${verb}我${recipient}买卫衣，身高180 体重70kg`;
+      assert.equal(taskSize(task, "S").size, undefined, task);
+      assert.match(taskSize(task, "S").sizeClarification ?? "", /180 cm, 70 kg/);
+    }
+  for (const recipient of "husband wife colleague coworker co-worker boss roommate flatmate kid kids baby grandma grandpa grandmother grandfather nephew niece children".split(" ").map(name => `my ${name}`).concat("someone")) {
+    const task = `a hoodie for ${recipient}, 180 cm, 70 kg`;
+    assert.equal(taskSize(task, "S").size, undefined, task);
+    assert.match(taskSize(task, "S").sizeClarification ?? "", /180 cm, 70 kg/);
+  }
+  for (const task of ["给我自己买卫衣，身高180 体重70kg", "a hoodie for myself, 180 cm, 70 kg"])
+    assert.deepEqual(taskSize(task, "S"), { size: "S", sizeClarification: undefined });
+});
+
+test("P2: a slash-separated variant title supplies the handed-off size", () => {
+  const state = { cartRef: { shop: domain }, profile: { cartMax: 100 }, cartSnapshot: [
+    { ...original, title: "Pebble Hoodie - Oat", variantTitle: "S / Oat" },
+  ] };
+  assert.equal(pairingContext(state, "a matching one, size L").items[0]!.size, "S");
 });
 
 test("recipient cues do not inherit S from preferences or an earlier task", async t => {

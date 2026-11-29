@@ -77,6 +77,10 @@ export function selectionStop(shop: string, category: string, products: import("
   if (checked.length && !stocked.length) return sizeFree ? `${category[0]?.toUpperCase()}${category.slice(1)} are sold out at ${shop} right now.` :
     `${shop} has ${category}, but every size is sold out right now.${alternatives ? ` Try another item (it also has: ${alternatives.filter(item => item !== category).join(", ")}), or add a model key for real shops.` : ""}`;
   if (stocked.length && !sized.length && size) return `${shop} has ${category} in stock, but none in size ${size}.`;
+  if (sized.length && !priced.length) {
+    const currencies = [...new Set(sized.map(({ variant }) => variant.currency))];
+    return `The prices are in ${currencies.join(" or ")}, but your budget is in ${profile.currency}, so I can't compare them.`;
+  }
   if (priced.length && priced.length === sized.length && cheapest > ranking.budget)
     return `The cheapest in-stock match for ${category}${size ? ` in size ${size}` : ""} is ${profile.currency} ${cheapest}, over your budget of ${profile.currency} ${ranking.budget}.`;
   const exclusions = priced.filter(({ variant }) => variant.price <= ranking.budget).map(({ product, variant }) => ranking.exclusion(product, variant));

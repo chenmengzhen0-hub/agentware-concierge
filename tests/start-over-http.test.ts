@@ -396,6 +396,27 @@ test("keyless Demo follows explicit categories, preferences and same-cart pairin
     const implied = await ask("to go with this");
     assert.deepEqual(fresh.state.inCart, ["tee-s"]);
     assert.deepEqual(implied.state.inCart, ["tee-s", "pants-s"]);
+
+    // P1-1: an explicit unsupported piece never falls back to the hoodie.
+    for (const [task, reason] of [["a matching wristband", /doesn't sell wristbands/], ["a matching yoga mat", /doesn't sell yoga mats/]] as const) {
+      const anchor = await ask("hoodie");
+      const stopped = await ask(task);
+      assert.match(stopped.stopReport.reason, reason);
+      assert.equal(stopped.state.cartSnapshot.length, 1);
+      assert.deepEqual(stopped.state.inCart, anchor.state.inCart);
+      assert.deepEqual(stopped.state.cartSnapshot.map((line: any) => line.variantId), ["hoodie-s"]);
+      assert.ok(!stopped.timeline.some((step: any) => step.action === "add_cart" && step.gate === "allow"));
+    }
+
+    // P1-2: the quantity phrase starts a fresh task and leaves the old handoff intact.
+    const anchor = await ask("hoodie");
+    const socks = await ask("a couple of socks");
+    assert.equal(socks.state.taskContext, "a couple of socks");
+    assert.equal(socks.state.pairing, undefined);
+    assert.deepEqual(socks.state.cartSnapshot, []);
+    assert.notEqual(socks.runDir, anchor.runDir);
+    assert.deepEqual((await readState(anchor.runDir)).cartSnapshot, anchor.state.cartSnapshot);
+    assert.deepEqual(anchor.state.inCart, ["hoodie-s"]);
   } finally { await fixture.close(); }
 });
 

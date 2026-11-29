@@ -20,7 +20,7 @@ import { StopController, STOP_LOCKED } from "./stop.ts";
 import { randomUUID } from "node:crypto";
 import type { Suggestion } from "./suggest.ts";
 import { addBudget } from "./add-budget.ts";
-import { colourMatchCandidate, colourMatchQuery, officialQuery, pairingChoices, shopLabel, type PairingContext } from "./pairing.ts";
+import { colourMatchCandidate, colourMatchQuery, matchesPairingCategory, officialQuery, pairingCategoryStop, pairingChoices, shopLabel, type PairingContext } from "./pairing.ts";
 
 import { isUnisex, stopInjectionExcerpt, styleDenial, styleEvidence, styleNote, type GenderProfile } from "./product-gender.ts";
 import { MOCK_SHOP } from "./adapters/mockshop.ts";
@@ -171,7 +171,19 @@ export class Runner {
       const pairing = this.options.pairing && !this.options.allowVerifiedEmpty ? this.options.pairing : undefined;
       const pairingShop = pairing && (this.options.adapter.shops?.find(shop => shop.domain === pairing.shop) ??
         (pairing.shop === MOCK_SHOP.domain ? MOCK_SHOP : undefined)) as ShopKnowledge | undefined;
-      if (!forced && pairing && this.options.followUpFrom && this.pairingCartReady && (!pairingShop?.catalog || Object.hasOwn(pairingShop.catalog, pairing.category))) {
+      const unsupportedPair = pairing && pairingCategoryStop(pairing, pairingShop);
+      const missingPair = () => {
+        if (!pairing || pairingShop?.catalog || this.addedThisRun) return undefined;
+        const searches = this.feedback.filter(e => e.action.type === "search" && e.gate === "allow" && Array.isArray(e.result?.data));
+        if (searches.some(e => e.action.domain === pairing.shop) &&
+            !searches.some(e => (e.result!.data as Product[]).some(p => matchesPairingCategory(pairing, p.title ?? ""))) &&
+            !Object.values(this.gateState.observed).some(p => matchesPairingCategory(pairing, p.title ?? "")))
+          return `${pairingShop?.label ?? shopLabel(pairing.shop)} doesn't sell ${pairing.category}.`;
+      };
+      if (!forced && pairing && unsupportedPair) {
+        forced = { type: "stop", domain: pairing.shop, site: shopLabel(pairing.shop) as Action["site"], reason: unsupportedPair };
+      }
+      if (!forced && pairing && this.options.followUpFrom && this.pairingCartReady) {
         forced = { type: "search", domain: pairing.shop, site: shopLabel(pairing.shop) as Action["site"], query: officialQuery(pairing),
           reason: pairing.shop === "mock.shop" ? "Look for a matching piece in the Demo shop." : "Look for the same series first." };
       }
@@ -203,8 +215,12 @@ export class Runner {
           await this.halt(reason, "H6");
           break;
         }
-        const readBackOnly = Boolean(forced && action?.type === "verify_cart" && needsReadBack);
+        const readBackOnly: boolean = Boolean(forced && action?.type === "verify_cart" && needsReadBack);
         forced = undefined; if (!action) break;
+        const pairingStop: string | undefined = pairing && !readBackOnly && ["stop", "verify_cart", "prepare_checkout"].includes(action.type)
+          ? unsupportedPair ?? missingPair() : undefined;
+        if (pairing && pairingStop)
+          action = { type: "stop", domain: pairing.shop, site: shopLabel(pairing.shop) as Action["site"], reason: pairingStop };
         let modelTokens = 0;
         let modelUsd = 0;
         const usage = this.options.planner.takeUsage?.();
@@ -258,14 +274,14 @@ export class Runner {
           gate = { kind: "deny", reason: "I couldn't restore your checked cart." };
         }
         if (gate.kind === "stop") { const reason = gate.reason === "Emergency stop is on" ? stopReason("emergency", { cart: describeEmergencyCart(this.state.cartSnapshot) }) : humanizeGateStop(gate.reason); console.log(`${this.state.step} | ${action.type} | ${gate.kind} | ${reason} | cumulative $${this.cost.snapshot().estimatedUsd.toFixed(6)}`); await this.record(action, gate.kind, reason, "Not executed", 0, 0, modelTokens, modelUsd); await this.halt(reason, gate.hardline); break; }
-        if (gate.kind === "allow" && this.gateState.sizeClarification && (action.type === "stop" || action.type === "prepare_checkout")) {
+        if (gate.kind === "allow" && !pairingStop && this.gateState.sizeClarification && (action.type === "stop" || action.type === "prepare_checkout")) {
           const reason = this.gateState.sizeClarification;
           await this.record(action, action.type === "stop" ? "allow" : "deny", reason, "Not executed", 0, 0, modelTokens, modelUsd);
           await this.halt(reason);
           break;
         }
         if ((action.type === "stop" || (action.type === "prepare_checkout" && !pairing)) && this.isEmptyFollowUp() && gate.kind === "allow") {
-          const reason = this.options.mode === "mock" && action.type === "stop"
+          const reason = pairingStop && this.options.mode !== "mock" ? pairingStop : this.options.mode === "mock" && action.type === "stop"
             ? `${action.reason} Your cart is unchanged: ${describeCart(this.options.previousCart ?? this.state.previousCart)}.`
             : this.noResultReason();
           await this.record(action, "deny", reason, "Not executed", 0, 0, modelTokens, modelUsd);
@@ -521,7 +537,7 @@ export class Runner {
         }
       }
       // The plan ran out without a handoff: say so instead of calling it complete.
-      if (this.state.status === "running") await this.halt(this.gateState.sizeClarification ?? (this.isEmptyFollowUp() ? this.noResultReason() : await this.closingReason()));
+      if (this.state.status === "running") await this.halt(unsupportedPair ?? missingPair() ?? this.gateState.sizeClarification ?? (this.isEmptyFollowUp() ? this.noResultReason() : await this.closingReason()));
       await this.checkpoint(); return this.state;
     } finally { this.stop.close(); }
   }
