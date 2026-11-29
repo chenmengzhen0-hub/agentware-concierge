@@ -7,14 +7,14 @@ import type { Action } from "./actions.ts";
 import { MockShopAdapter } from "./adapters/mockshop.ts";
 import { ModelPlanner } from "./model-planner.ts";
 import type { Planner } from "./planner.ts";
-import { ScriptedPlanner, SuggestedAddPlanner } from "./planner.ts";
+import { RulePlanner, SuggestedAddPlanner } from "./planner.ts";
+import type { PlanningShop } from "./adapters/types.ts";
 import { Runner, loadPolicy, loadProfile, readActiveCart } from "./runner.ts";
 import { check, type GateState } from "./gate.ts";
 import { ConciergeService } from "./service.ts";
 import { configuredRunsRoot, humanUnlock, setStop, StopController, STOP_LOCKED } from "./stop.ts";
 import { ShopMcpRouter } from "./adapters/shopmcp.ts";
-import { RealDemoPlanner } from "./real-planner.ts";
-import { mockProfile, REAL_STORE_PROFILE } from "./profiles.ts";
+import { ALEX_RULE_INPUT, DEMO_TASK_PROFILE, mockProfile, REAL_STORE_PROFILE } from "./profiles.ts";
 import { resolveProfile, resolveStartMode } from "./start-request.ts";
 import { shopPresentation } from "./shop-presentation.ts";
 import { buildSuggestedAddAction } from "./suggest.ts";
@@ -22,15 +22,13 @@ import { ApiKeyStore, environmentConfig } from "./api-key.ts";
 import { loadPricing } from "./pricing.ts";
 import { loadProviders, presetFor } from "./providers.ts";
 import { parseStopReport, rejectConsoleRequest } from "./local-console.ts";
-import { PreferenceStore } from "./preferences.ts";
+import { PreferenceStore, taskProfile } from "./preferences.ts";
 import { addBudget, budgetMoney } from "./add-budget.ts";
 import { isPairingRequest } from "./pairing.ts";
-import { PairingPlanner } from "./pairing-planner.ts";
 import type { StartRequest } from "./service.ts";
 import { publicHandoff, readHandoffs, runNames } from "./handoff.ts";
 import demoUser from "../fixtures/demo-user.json" with { type: "json" };
-import { demoCategory } from "./demo-catalog.ts";
-import { demoProfileForTask } from "./demo-preferences.ts";
+import { shoppingCategory } from "./knowledge/categories.ts";
 
 const root = process.cwd();
 const runsRoot = configuredRunsRoot();
@@ -50,24 +48,27 @@ function pairingProfile(state: import("./runner.ts").RunState, task: string, key
   const base = state.taskContext === demoUser.task && !saved
     ? { ...state.profile, required: [], avoided: ["final sale"] }
     : state.profile;
-  return demoProfileForTask(task, base);
+  return taskProfile(task, base ?? DEMO_TASK_PROFILE);
 }
 
-function plannerFor(task?: string, realMode = false, selectedProfile?: any, roundSummary?: string, holdBack?: boolean, pairing?: StartRequest["pairing"]): Planner {
+function plannerFor(shop: PlanningShop, task: string, realMode: boolean, selectedProfile?: any, roundSummary?: string, holdBack?: boolean, pairing?: StartRequest["pairing"], adjustment?: string): Planner {
   const config = apiKeys.config();
   const useModel = process.env.MODEL !== "scripted" && Boolean(config);
-  if (!useModel) return pairing ? new PairingPlanner(pairing, selectedProfile ?? loadProfile(), realMode, holdBack)
-    : realMode ? new RealDemoPlanner(task, selectedProfile ?? REAL_STORE_PROFILE)
-      : new ScriptedPlanner(undefined, task && task !== demoUser.task ? { task, profile: selectedProfile ?? demoProfileForTask(task) } : undefined);
+  const defaultSearch = !realMode && !pairing && (task === demoUser.task || !shoppingCategory(task));
+  const profile = selectedProfile ?? (realMode ? REAL_STORE_PROFILE : defaultSearch || useModel ? mockProfile() : DEMO_TASK_PROFILE);
+  if (!useModel) return new RulePlanner({ shop, profile: realMode ? { size: "S", ...profile } : profile, task: adjustment ?? task, pairing, holdBack,
+    adjustmentOnly: Boolean(adjustment), ...(defaultSearch ? ALEX_RULE_INPUT : {}), ...(adjustment ? { query: adjustment } : {}) });
   return new ModelPlanner({
     protocol: config!.protocol,
     baseUrl: config!.baseUrl,
     model: config!.model,
     apiKey: config!.apiKey,
-    taskContext: [task, roundSummary ? `Previous round summary: ${roundSummary}` : ""].filter(Boolean).join("\n"),
+    taskContext: task,
+    roundSummary,
     realMode,
+    shop,
     holdBack, pairing,
-    profile: selectedProfile ? { ...selectedProfile, soft: selectedProfile.soft ?? [] } : realMode ? REAL_STORE_PROFILE : mockProfile(),
+    profile: { ...profile, soft: profile.soft ?? [] },
     extraBody: presetFor(config!.protocol, config!.baseUrl)?.extraBody,
   });
 }
@@ -86,11 +87,8 @@ const service = new ConciergeService({
     const searchMax = pairing ? null : real ? Math.floor(selectedProfile.perItemMax * (holdBack ? 100 : 110) + 1e-7) : undefined;
     const adapter = real ? new ShopMcpRouter(searchMax) : new MockShopAdapter(undefined, humanCartEdit || Boolean(pairing));
     const taskContext = request?.taskContext ?? request?.task ?? request?.resume?.state?.taskContext;
-    let planner: Planner = plannerFor(taskContext, real, selectedProfile, request?.roundSummary, holdBack, pairing);
-    if (request?.followUp && !pairing && !apiKeys.config()) planner = new ScriptedPlanner([
-      { type: "search", domain: real ? "wearetala.myshopify.com" : "mock.shop", query: request.adjustment ?? taskContext ?? "adjustment", reason: "Search for the requested adjustment" },
-      { type: "prepare_checkout", domain: real ? "wearetala.myshopify.com" : "mock.shop", reason: "Only hand off if this round added a matching item" },
-    ]);
+    let planner: Planner = plannerFor(adapter, taskContext || (real ? "clothing" : demoUser.task),
+      real, selectedProfile, request?.roundSummary, holdBack, pairing, request?.followUp && !pairing ? request.adjustment : undefined);
     if (request?.addSuggested && request?.resume) {
       const profile = selectedProfile ?? loadProfile();
       const product = request.resume.state.observed?.[request.addSuggested.productId];
@@ -381,8 +379,8 @@ const server = createServer(async (request, response) => {
       const body = keyless ? { ...parsed, mode: "mock" } : parsed;
       const { mode } = resolveStartMode(body);
       const saved = preferences.get();
-      const profile = keyless && task !== demoUser.task && demoCategory(task)
-        ? demoProfileForTask(task, saved)
+      const profile = keyless && task !== demoUser.task && shoppingCategory(task)
+        ? taskProfile(task, { ...(saved ?? DEMO_TASK_PROFILE), currency: "CAD" })
         : resolveProfile({ ...body, task }, saved);
       const holdBack = body.holdBack === true;
       let result;

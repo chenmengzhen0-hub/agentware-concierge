@@ -1,5 +1,14 @@
 import type { Action } from "../actions.ts";
 
+export interface ShopKnowledge {
+  domain: string;
+  site?: Action["site"];
+  label?: string;
+  /** Absent means the adapter does not know the full assortment. */
+  catalog?: Readonly<Record<string, { query: string; title: RegExp }>>;
+}
+export interface PlanningShop { shops: readonly ShopKnowledge[] }
+
 export interface Product { id: string; title: string; description: string; attributes: string[]; imageUrl?: string; /** Up to 6 of the store's own pictures (whole item and details), first = imageUrl. */ images?: string[]; productUrl?: string; rating?: { value: number; count: number; note: string }; variants: Array<{ id: string; title: string; available: boolean; price: number; currency: string }> }
 export interface ExpectedCartLine { productId: string; variantId: string; quantity: number; unitPrice: number; currency: string }
 export interface CartLine extends ExpectedCartLine { lineId: string }
@@ -9,6 +18,7 @@ export interface AdapterResult { summary: string; data?: unknown; apiCalls: numb
 export interface CartRef { cartId?: string; checkoutId?: string; shop?: string; expectedLine?: ExpectedCartLine; expectedLines?: ExpectedCartLine[] }
 export interface SiteAdapter {
   id: string; channelLabel: string;
+  shops?: readonly ShopKnowledge[];
   cartRef(): CartRef;
   restoreCart(ref: CartRef): void;
   /** The one size this run is for (task size, else S on real shops); search and inspect ask the shop for it. */

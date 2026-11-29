@@ -21,7 +21,8 @@ import { addBudget } from "./add-budget.ts";
 import { colourMatchCandidate, colourMatchQuery, officialQuery, pairingChoices, shopLabel, type PairingContext } from "./pairing.ts";
 
 import { isUnisex, stopInjectionExcerpt, styleDenial, styleEvidence, styleNote, type GenderProfile } from "./product-gender.ts";
-import { demoListing } from "./demo-catalog.ts";
+import { MOCK_SHOP } from "./adapters/mockshop.ts";
+import type { ShopKnowledge } from "./adapters/types.ts";
 import { allowedShopImage } from "./shop-presentation.ts";
 
 export interface Profile extends GenderProfile { /** The one size this run shops for. */ size?: string; required: string[]; avoided: string[]; currency: string; perItemMax: number; cartMax: number; about?: string[]; heightCm?: number; usualSize?: string }
@@ -160,7 +161,9 @@ export class Runner {
       let forced: Action | undefined = needsReadBack && resumedDomain ? { type: "verify_cart", site: resumedDomain === "mock.shop" ? "mock.shop" : resumedDomain === "wearetala.myshopify.com" ? "TALA" : "AYBL", domain: resumedDomain, productId: this.options.resumeFrom?.cartRef?.expectedLine?.productId, reason: "After unlocking, verify the cart first" } : undefined;
       let confirmedAdd = this.options.confirmOverBudget && this.options.planner instanceof SuggestedAddPlanner && !this.state.holdBack;
       const pairing = this.options.pairing && !this.options.allowVerifiedEmpty ? this.options.pairing : undefined;
-      if (!forced && pairing && this.options.followUpFrom && this.pairingCartReady && (pairing.shop !== "mock.shop" || demoListing(pairing.category))) {
+      const pairingShop = pairing && (this.options.adapter.shops?.find(shop => shop.domain === pairing.shop) ??
+        (pairing.shop === MOCK_SHOP.domain ? MOCK_SHOP : undefined)) as ShopKnowledge | undefined;
+      if (!forced && pairing && this.options.followUpFrom && this.pairingCartReady && (!pairingShop?.catalog || pairingShop.catalog[pairing.category])) {
         forced = { type: "search", domain: pairing.shop, site: shopLabel(pairing.shop) as Action["site"], query: officialQuery(pairing),
           reason: pairing.shop === "mock.shop" ? "Look for a matching piece in the Demo shop." : "Look for the same series first." };
       }

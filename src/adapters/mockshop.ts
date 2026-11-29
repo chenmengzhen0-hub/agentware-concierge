@@ -1,14 +1,35 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { checkStopSignal } from "../stop.ts";
+import { shoppingCategory } from "../knowledge/categories.ts";
 import type { Action } from "../actions.ts";
-import type { AdapterResult, CartLine, CartRef, ExpectedCartLine, Product, SiteAdapter, VerifyResult } from "./types.ts";
+import type { AdapterResult, CartLine, CartRef, ExpectedCartLine, Product, ShopKnowledge, SiteAdapter, VerifyResult } from "./types.ts";
 
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 interface TestOptions { cartLines?: CartLine[]; afterRepairLines?: CartLine[]; inventoryAvailable?: boolean; checkoutUrl?: string; onRequest?: (url: string) => void; expectedLine?: ExpectedCartLine }
 
+// Match product titles locally: mock.shop returns the same catalog for every query.
+export const DEMO_CATALOG = {
+  "t-shirts": { query: "t-shirt", title: /\b(?:t-?shirts?|workout shirts?|tees?)\b/i },
+  hoodies: { query: "hoodie", title: /\b(?:hoodies?|half[- ]zip)\b/i },
+  sweatpants: { query: "sweatpants", title: /\b(?:sweatpants|joggers)\b/i },
+  slides: { query: "slides", title: /\bslides?\b/i },
+  sweatshirts: { query: "crewneck", title: /\bcrewnecks?\b/i },
+  leggings: { query: "leggings", title: /\bleggings\b/i },
+  shorts: { query: "shorts", title: /\bshorts\b/i },
+  jackets: { query: "puffer", title: /\bpuffer\b/i },
+  sneakers: { query: "sneakers", title: /\b(?:sneakers?|runners?)\b/i },
+  hats: { query: "beanie", title: /\bbeanies?\b/i },
+  bags: { query: "frontpack", title: /\bfrontpacks?\b/i },
+  sunglasses: { query: "sunnies", title: /\bsunnies\b/i },
+} as const;
+
+export const MOCK_SHOP = { domain: "mock.shop", label: "The Demo shop", catalog: DEMO_CATALOG } satisfies ShopKnowledge;
+export const MOCK_SHOPS = { shops: [MOCK_SHOP] };
+
 const API = "https://mock.shop/api";
 export class MockShopAdapter implements SiteAdapter {
+  readonly shops = MOCK_SHOPS.shops;
   id = "mockshop";
   channelLabel = "Mock shop";
   private cartId?: string;
@@ -38,7 +59,14 @@ export class MockShopAdapter implements SiteAdapter {
   async search(query: string, signal?: AbortSignal): Promise<Product[]> {
     const data = await this.graphql(`query Search($query:String!){products(first:50,query:$query){nodes{id title description productType handle onlineStoreUrl featuredImage{url} variants(first:20){nodes{id title availableForSale price{amount currencyCode}}}}}}`, { query }, signal);
     const rating = await demoRating();
-    return data.products.nodes.map((product: any) => ({ ...normalizeProduct(product), rating }));
+    const catalog: ShopKnowledge["catalog"] = DEMO_CATALOG;
+    const category = shoppingCategory(query);
+    const listing = query === "shirt" ? undefined : Object.values(catalog).find(entry => entry.query === query) ?? (category ? catalog[category] : undefined);
+    const products: Product[] = data.products.nodes.map((product: any) => ({ ...normalizeProduct(product), rating }));
+    // "shirt" is the original sandbox search: preserve its first-page candidate window before filtering.
+    const pool = query === "shirt" ? products.slice(0, 20) : products;
+    return pool.filter(product => query === "shirt" ? /\b(?:t-?shirts?|shirts?|tees?)\b/i.test(product.title) : listing ? listing.title.test(product.title) :
+      query.toLowerCase().split(/[^a-z0-9\p{L}]+/u).filter(Boolean).every(word => product.title.toLowerCase().includes(word)));
   }
   async inspect(id: string, signal?: AbortSignal): Promise<Product> {
     const data = await this.graphql(`query Product($id:ID!){product(id:$id){id title description productType handle onlineStoreUrl featuredImage{url} variants(first:20){nodes{id title availableForSale price{amount currencyCode}}}}}`, { id }, signal);

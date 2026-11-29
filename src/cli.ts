@@ -2,15 +2,14 @@ import { readdir, readFile, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { MockShopAdapter } from "./adapters/mockshop.ts";
-import { ScriptedPlanner } from "./planner.ts";
+import { RulePlanner } from "./planner.ts";
 import { environmentConfig } from "./api-key.ts";
 import { ModelPlanner } from "./model-planner.ts";
 import { presetFor } from "./providers.ts";
 import { Runner, type RunState } from "./runner.ts";
 import { configuredRunsRoot, humanUnlock, setStop, STOP_LOCKED } from "./stop.ts";
 import { ShopMcpRouter } from "./adapters/shopmcp.ts";
-import { RealDemoPlanner } from "./real-planner.ts";
-import { mockProfile, REAL_STORE_PROFILE } from "./profiles.ts";
+import { ALEX_RULE_INPUT, ALEX_TASK, mockProfile, REAL_STORE_PROFILE } from "./profiles.ts";
 
 const command = process.argv[2] ?? "demo";
 const runsRoot = configuredRunsRoot();
@@ -43,10 +42,13 @@ if (command === "stop") {
     }
   }
   const real = resumeFrom?.mode ? resumeFrom.mode === "real" : command === "demo-real" || command === "live-test-real";
+  const adapter = real ? new ShopMcpRouter() : new MockShopAdapter();
+  const profile = resumeFrom?.profile ?? (real ? { ...REAL_STORE_PROFILE, size: "S" } : mockProfile());
+  const task = resumeFrom?.taskContext || (real ? "clothing" : ALEX_TASK);
   const planner = command === "live-test-ds"
     ? liveModelPlanner()
-    : real ? new RealDemoPlanner() : new ScriptedPlanner();
-  const runner = new Runner({ planner, adapter: real ? new ShopMcpRouter() : new MockShopAdapter(), runsRoot, runDir, slowMs, resumeAfterUnlock, resumeFrom, mode: real ? "real" : "mock", profile: real ? REAL_STORE_PROFILE : undefined });
+    : new RulePlanner({ shop: adapter, profile, task, ...(!real && task === ALEX_TASK ? ALEX_RULE_INPUT : {}) });
+  const runner = new Runner({ planner, adapter, runsRoot, runDir, slowMs, resumeAfterUnlock, resumeFrom, mode: real ? "real" : "mock", profile, taskContext: task });
   const state = await runner.run();
   console.log(`Run directory: ${runner.runDir}`);
   console.log(`Final status: ${state.status}`);
