@@ -2,9 +2,9 @@ import { isDifferentAccessoryCategory, isSizeFree } from "./knowledge/categories
 
 export type StopKind = "emergency" | "spend_cap" | "shop_page" | "cart_mismatch" | "model_error" | "shop_unreachable";
 
-export function stopReason(kind: StopKind, detail: { cart?: string; capUsd?: number; page?: string; shop?: string; error?: string } = {}): string {
+export function stopReason(kind: StopKind, detail: { cart?: string; capUsd?: number; page?: string; shop?: string; error?: string; unlockWithCli?: boolean } = {}): string {
   switch (kind) {
-    case "emergency": return `You pressed Emergency stop. Nothing was bought; the cart has: ${detail.cart || "nothing"}. Press Unlock to continue this task.`;
+    case "emergency": return `You pressed Emergency stop. Nothing was bought; the cart has: ${detail.cart || "nothing"}. ${detail.unlockWithCli ? "Run npm run unlock" : "Press Unlock"} to continue this task.`;
     case "spend_cap": return `I hit the spending cap ($${(detail.capUsd ?? 0.2).toFixed(2)}) for one task, so I stopped before the next model call.`;
     case "shop_page": {
       const request = detail.page === "captcha" ? "complete human verification" : detail.page === "personal_info" ? "enter an address or personal information" : detail.page === "payment" ? "pay" : "log in";

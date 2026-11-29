@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 
 export const STOP_LOCKED = "Emergency stop is on — press Unlock first. Nothing was changed.";
+export const STOP_LOCKED_CLI = "Emergency stop is on — run npm run unlock first. Nothing was changed.";
 export const configuredRunsRoot = () => resolve(process.env.RUNS_ROOT || "runs");
 const live = new Set<StopController>();
 const checkSignals = new WeakMap<AbortSignal, () => boolean>();

@@ -33,6 +33,9 @@ const root = process.cwd();
 const runsRoot = configuredRunsRoot();
 const clients = new Set<ServerResponse>();
 const apiKeys = new ApiKeyStore(environmentConfig());
+function activeModelStatus() {
+  return process.env.MODEL === "scripted" ? { hasKey: false, source: "none", model: "scripted" } : apiKeys.status();
+}
 const preferences = new PreferenceStore(join(runsRoot, "PREFERENCES.json"));
 let pendingMessage: string | undefined;
 let clearGeneration = 0;
@@ -254,7 +257,7 @@ async function snapshot() {
         confirmable: budget.confirmable && !state.holdBack && Boolean(state.cartSnapshot?.length) &&
           (product.site ?? state.cartRef?.shop) === state.cartRef?.shop }]] : [];
     })));
-  return { running: service.isRunning(), emergencyStop: existsSync(join(runsRoot, "STOP")), recoverable: !service.isRunning() && latest.state?.status === "running", key: apiKeys.status(), preferences: preferences.get(), queuedMessage: pendingMessage, caps: { usd: loadPricing().taskLimitUsd, token: loadPricing().taskTokenLimit }, ...latest, state, stopReport, addBudgets, otherCarts, historicalCartNotice, runName: names.at(-1), handedOffAt: full ? current?.handedOffAt : undefined };
+  return { running: service.isRunning(), emergencyStop: existsSync(join(runsRoot, "STOP")), recoverable: !service.isRunning() && latest.state?.status === "running", key: activeModelStatus(), preferences: preferences.get(), queuedMessage: pendingMessage, caps: { usd: loadPricing().taskLimitUsd, token: loadPricing().taskTokenLimit }, ...latest, state, stopReport, addBudgets, otherCarts, historicalCartNotice, runName: names.at(-1), handedOffAt: full ? current?.handedOffAt : undefined };
 }
 async function sessionRunNames(): Promise<string[]> {
   const clearedOnDisk = await readFile(join(runsRoot, "CLEARED_AT"), "utf8").then((text) => text.trim()).catch(() => "");
@@ -336,7 +339,7 @@ const server = createServer(async (request, response) => {
       const body = await readJsonBody(request);
       if (existsSync(join(runsRoot, "STOP"))) return json(response, 423, { error: STOP_LOCKED });
       try { apiKeys.set(body); } catch (error) { return json(response, 400, { error: error instanceof Error ? error.message : "Invalid model config." }); }
-      await broadcast(); return json(response, 200, { key: apiKeys.status() });
+      await broadcast(); return json(response, 200, { key: activeModelStatus() });
     }
     if (request.method === "POST" && url.pathname === "/api/preferences") {
       if (service.isRunning()) return json(response, 409, { error: "A task is running; preferences cannot be changed." });
@@ -372,7 +375,7 @@ const server = createServer(async (request, response) => {
     if (request.method === "DELETE" && url.pathname === "/api/key") {
       if (service.isRunning()) return json(response, 409, { error: "A task is running; the key cannot be changed." });
       if (apiKeys.status().source === "environment") return json(response, 409, { error: "The environment key cannot be cleared here; change the environment variables and restart." });
-      apiKeys.forget(); await broadcast(); return json(response, 200, { key: apiKeys.status() });
+      apiKeys.forget(); await broadcast(); return json(response, 200, { key: activeModelStatus() });
     }
     if (request.method === "POST" && url.pathname === "/api/start") {
       const parsed = await readJsonBody(request); const task = typeof parsed.task === "string" ? parsed.task : "";
@@ -577,7 +580,7 @@ server.on("error", (error: NodeJS.ErrnoException) => {
   }
   throw error;
 });
-server.listen(port, "127.0.0.1", () => console.log(`Shopping concierge console: http://127.0.0.1:${port} (MODEL=${apiKeys.status().model})`));
+server.listen(port, "127.0.0.1", () => console.log(`Shopping concierge console: http://127.0.0.1:${port} (MODEL=${activeModelStatus().model})`));
 
 async function readJsonBody(request: import("node:http").IncomingMessage): Promise<any> {
   let text = ""; for await (const chunk of request) text += chunk;

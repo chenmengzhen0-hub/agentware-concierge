@@ -29,7 +29,7 @@ import { allowedShopImage } from "./shop-presentation.ts";
 
 export interface Profile extends GenderProfile { /** The one size this run shops for. */ size?: string; sizeClarification?: string; /** Rough size estimates for someone else; the person picks one. */ sizeOptions?: string[]; required: string[]; avoided: string[]; currency: string; perItemMax: number; cartMax: number; about?: string[]; soft?: string[]; styles?: import("./styles.ts").StyleDirection[]; heightCm?: number; usualSize?: string }
 export interface DataIssue { site?: string; productId?: string; issue: string; evidence: string }
-interface RunnerOptions { planner: Planner; adapter: SiteAdapter; runsRoot?: string; runDir?: string; policy?: GatePolicy; profile?: Profile; taskContext?: string; previousCart?: unknown[]; followUp?: boolean; followUpFrom?: { cartRef?: CartRef; inCart?: string[]; cartTotal?: number }; adjustment?: string; mode?: "mock" | "real"; slowMs?: number; allowVerifiedEmpty?: boolean; resumeAfterUnlock?: boolean; resumeFrom?: RunState; localHandoffs?: boolean; onState?: (state: RunState) => void; entry?: "mcp"; holdBack?: boolean; pairing?: PairingContext; confirmOverBudget?: true; historicalCartEdit?: boolean }
+interface RunnerOptions { planner: Planner; adapter: SiteAdapter; runsRoot?: string; runDir?: string; policy?: GatePolicy; profile?: Profile; taskContext?: string; previousCart?: unknown[]; followUp?: boolean; followUpFrom?: { cartRef?: CartRef; inCart?: string[]; cartTotal?: number }; adjustment?: string; mode?: "mock" | "real"; slowMs?: number; allowVerifiedEmpty?: boolean; resumeAfterUnlock?: boolean; resumeFrom?: RunState; localHandoffs?: boolean; onState?: (state: RunState) => void; entry?: "mcp"; holdBack?: boolean; pairing?: PairingContext; confirmOverBudget?: true; historicalCartEdit?: boolean; unlockWithCli?: boolean }
 export interface RunState { /** Product ids that two different listings share: never added. */ ambiguousIds?: string[]; step: number; status: "running" | "waiting_for_human" | "stopped" | "complete"; cartSnapshot: unknown[]; candidates: unknown[]; dataIssues: DataIssue[]; stopped: boolean; taskContext?: string; profile?: Profile; previousCart?: unknown[]; followUp?: boolean; adjustment?: string; addedThisRun?: boolean; mode?: "mock" | "real"; roundSummary?: string; lastToolCall?: string; lastDecision?: string; finalSummary?: string; cumulativeCost: ReturnType<CostTracker["snapshot"]>; checkoutUrl?: string; cartRef?: CartRef; cartTotal?: number; observed?: Record<string, ObservedProduct>; observedText?: string[]; uncertain?: string[]; suggestions?: Suggestion[]; notes?: ConciergeNotes; inCart?: string[]; addCartReason?: string; handoffReason?: string; reviews?: Record<string, Review[]>; recommendation?: Recommendation; notChecked?: string[]; observedTextBy?: Record<string, string[]>; /** Real shops that failed this run: domain → the sentence shown when they are tried again. */ unavailableShops?: Record<string, string>; /** True when both real shops failed; the stop card then offers "Use Demo shop". */ demoFallback?: boolean; /** Every product seen this run, by product id: title, shop, pictures, link, variants. */ catalog?: Record<string, CatalogItem> }
 export interface CatalogItem { id: string; site: string; title: string; imageUrl?: string; images?: string[]; productUrl?: string; variants: Array<{ id: string; title: string; available: boolean; price: number; currency: string }> }
 export interface RunState {
@@ -209,7 +209,7 @@ export class Runner {
           // A failed or cancelled request may still be billed: its whole reservation counts as spent.
           this.options.planner.takeUsage?.();
           this.settleSpend(undefined);
-          const reason = await this.stop.isStopped() ? stopReason("emergency", { cart: describeEmergencyCart(this.state.cartSnapshot) }) : error instanceof SpendCapError ? stopReason("spend_cap", { capUsd: loadPricing().taskLimitUsd }) : stopReason("model_error", { error: error instanceof Error ? error.message : String(error) });
+          const reason = await this.stop.isStopped() ? stopReason("emergency", { cart: describeEmergencyCart(this.state.cartSnapshot), unlockWithCli: this.options.unlockWithCli }) : error instanceof SpendCapError ? stopReason("spend_cap", { capUsd: loadPricing().taskLimitUsd }) : stopReason("model_error", { error: error instanceof Error ? error.message : String(error) });
           const isMock = this.options.adapter.id === "mockshop";
           const stoppedAction: Action = { type: "stop", site: isMock ? "mock.shop" : "TALA", domain: isMock ? "mock.shop" : "wearetala.myshopify.com", reason };
           await this.record(stoppedAction, "stop", reason, "Model request cancelled or failed", 0, 0);
@@ -274,7 +274,7 @@ export class Runner {
         if (gate.kind === "allow" && action.type === "add_cart" && this.options.confirmOverBudget && !this.pairingCartReady) {
           gate = { kind: "deny", reason: "I couldn't restore your checked cart." };
         }
-        if (gate.kind === "stop") { const reason = gate.reason === "Emergency stop is on" ? stopReason("emergency", { cart: describeEmergencyCart(this.state.cartSnapshot) }) : humanizeGateStop(gate.reason); console.log(`${this.state.step} | ${action.type} | ${gate.kind} | ${reason} | cumulative $${this.cost.snapshot().estimatedUsd.toFixed(6)}`); await this.record(action, gate.kind, reason, "Not executed", 0, 0, modelTokens, modelUsd); await this.halt(reason, gate.hardline); break; }
+        if (gate.kind === "stop") { const reason = gate.reason === "Emergency stop is on" ? stopReason("emergency", { cart: describeEmergencyCart(this.state.cartSnapshot), unlockWithCli: this.options.unlockWithCli }) : humanizeGateStop(gate.reason); console.log(`${this.state.step} | ${action.type} | ${gate.kind} | ${reason} | cumulative $${this.cost.snapshot().estimatedUsd.toFixed(6)}`); await this.record(action, gate.kind, reason, "Not executed", 0, 0, modelTokens, modelUsd); await this.halt(reason, gate.hardline); break; }
         if (gate.kind === "allow" && !pairingStop && this.gateState.sizeClarification && (action.type === "stop" || action.type === "prepare_checkout")) {
           const reason = this.gateState.sizeClarification;
           await this.record(action, action.type === "stop" ? "allow" : "deny", reason, "Not executed", 0, 0, modelTokens, modelUsd);
@@ -493,7 +493,7 @@ export class Runner {
               this.state.cartRef = this.options.adapter.cartRef();
               this.noteUncertain(`${action.type} was sent but not confirmed. Verify the cart before making another change.`);
             }
-            const reason = stopReason("emergency", { cart: describeEmergencyCart(this.state.cartSnapshot) });
+            const reason = stopReason("emergency", { cart: describeEmergencyCart(this.state.cartSnapshot), unlockWithCli: this.options.unlockWithCli });
             await this.record(action, "stop", reason, "Cancelled by emergency stop", 0, 0);
             await this.halt(reason, "H6"); break;
           }
@@ -862,7 +862,7 @@ export class Runner {
       } catch { /* Keep the last confirmed snapshot, not a fabricated empty cart. */ }
     }
     if (this.stop.isStopped()) {
-      reason = stopReason("emergency", { cart: describeEmergencyCart(this.state.cartSnapshot) });
+      reason = stopReason("emergency", { cart: describeEmergencyCart(this.state.cartSnapshot), unlockWithCli: this.options.unlockWithCli });
       this.state.checkoutUrl = undefined;
     }
     this.state.status = "stopped"; this.state.stopped = true; this.state.lastDecision = reason;

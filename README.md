@@ -11,7 +11,7 @@ Requirements: Node.js 22 or newer, internet access to `mock.shop`.
 ```bash
 git clone https://github.com/chenmengzhen0-hub/agentware-concierge.git
 cd agentware-concierge
-npm install
+npm ci
 npm test          # offline unit tests, no network (runs serially; some tests start local servers)
 npm run demo      # one full order on mock.shop with the fixed planner
 ```
@@ -29,7 +29,14 @@ $env:MODEL="scripted"; npm start
 
 Open http://127.0.0.1:3000 . **Without a model key** (the reproduction path above) **Ask** runs the fixed planner on the **Demo shop** and never touches a real store: it shops for the item your task names, and if the Demo shop doesn't sell it (or the task names no item) it stops and lists what the shop has, instead of falling back to Alex's T-shirt; the shop strip under Ask shows which shops a task can use. **With a model key**, **Ask** defaults to **Real shops** and searches **TALA + AYBL together**, both priced in GBP; the two are compared against each other. mock.shop is a demonstration store whose catalogue is fake and cannot be paid, so it is never compared with the real shops. Enter the **Demo shop** (mock.shop only, in CAD) for example: click **Use Demo shop** on the "neither shop is reachable" stop card, or click **Use Alex's example** (Alex is CAD and automatically selects Demo). The next plain Ask is real shops again. Adjust is offered only after a run hands off a verified cart; after a stop or a no-result, use the top task box for a new request. Saved preferences are kept in the git-ignored `runs/PREFERENCES.json`, so Start over and restarts keep them; an API key typed in the page is held in server memory only and disappears on restart. The Audit tab keeps the raw details behind expandable rows.
 
-If port 3000 is already in use, stop the other process or choose another port: `PORT=3001 npm start` on macOS/Linux, or `$env:PORT=3001; npm start` in Windows PowerShell.
+If port 3000 is already in use, stop the other process or choose another port:
+
+```bash
+# macOS / Linux
+PORT=3001 npm start
+# Windows PowerShell
+$env:PORT=3001; npm start
+```
 
 After handoff, use **Add to cart** on a checked option from the same shop, or **Remove** in **Your carts**. Each cart keeps its own checkout link; the concierge reads that cart back after removing an item. Empty carts have no checkout link. **Re-check cart** refreshes the current task's handoff without creating a new cart.
 
@@ -136,11 +143,11 @@ Notes and limits:
 
 | How | What happened |
 |---|---|
-| `scripts/mcp-smoke.ts` (MCP client SDK over stdio) | 11 tools listed; the full flow ended at the handoff link; after `concierge_stop` a new run denied an unverified add_cart; after `npm run stop` even a search was refused |
+| `scripts/mcp-smoke.ts` (MCP client SDK over stdio) | Asserts the exact 11-tool list, a successful search → inspect → add_cart → verify_cart → prepare_checkout flow with checkout text, rejection of an unverified add_cart after `concierge_stop`, and rejection of search with an English emergency-stop message after the script sets the STOP marker |
 | **Inside Claude Code** (2026-11-28, `claude mcp add concierge`, `MODEL=scripted`) | Claude Code drove one mock.shop task: `concierge_search` (the women's T-shirt, 12th result, was in the list) → `concierge_add_cart` straight away was **denied by the Gate** ("not inspected yet", with the next step) → `concierge_inspect` (100% organic cotton, CAD 40) → `concierge_add_cart` Medium / Ocean → `concierge_verify_cart` (read back, matches) → `concierge_prepare_checkout` (handoff link, not opened). Second task: `concierge_search` → `concierge_stop` mid-task (`concierge_status`: stopped, cart empty) → `concierge_add_cart` denied, because the new run had verified nothing. Every audit entry is stamped `entry: "mcp"`. |
 | Codex | not tried |
 
-## Real stores (default)
+## Real stores (default when a model key is set)
 
 The web console's **Ask** is real shops by default: it searches TALA and AYBL together (both GBP) through Shopify's official agent channel (Shop MCP, anonymous), compares one product from each, adds the pick (or both pieces of a set) to one cart at one store, reads the cart back and stops at the store's own checkout link. Prices are shown as **item prices**, because no address is ever given, so shipping is unknown. Real mode creates a temporary anonymous cart on the store (no login, no payment); it expires on its own. Run it sparingly.
 

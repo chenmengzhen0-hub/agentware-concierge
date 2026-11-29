@@ -150,6 +150,8 @@ const REASON_PATTERNS = [
 ];
 export function englishReason(value, fallback) {
   const text = String(value || "");
+  // A CLI run can appear in the web console when both share a runs root.
+  if (text.startsWith("You pressed Emergency stop.")) return text.replace(/ Run npm run unlock to continue this task\.$/, " Press Unlock to continue this task.");
   // Only CJK text needs translating; English reasons often contain "—", "£" or "’" and are shown as they are.
   if (!/[㐀-鿿]/.test(text)) return text;
   for (const [pattern, render] of REASON_PATTERNS) { const m = text.match(pattern); if (m && m[0] === text) return render(m); }
