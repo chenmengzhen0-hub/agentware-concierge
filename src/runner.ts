@@ -299,13 +299,39 @@ export class Runner {
           // The page state the shop actually showed is a hard line too, not only what the planner claims.
           const observedPage = (result as { pageState?: string }).pageState;
           if (observedPage && observedPage !== "normal" && PAGE_HARDLINES[observedPage]) {
-            const [hardline, rule] = PAGE_HARDLINES[observedPage]!;
-            await this.halt(stopReason("shop_page", { page: rule }), hardline); break;
+            const [hardline] = PAGE_HARDLINES[observedPage]!;
+            await this.halt(stopReason("shop_page", { page: observedPage }), hardline); break;
           }
           this.feedback.push({ action, gate: "allow", reason: action.reason, result }); this.completed.push(action.type);
           this.state.lastToolCall = action.type; this.state.lastDecision = action.reason;
           if (action.type === "search") this.state.candidates = result.data as unknown[];
           // Every product this run has seen, at the shop it came from: the console takes names, pictures and links from here.
+          // Two different listings under one product id: the program can see it, and nobody can tell which one would be bought.
+          if (action.type === "search" && Array.isArray(result.data)) {
+            const byId = new Map<string, Product[]>();
+            for (const item of result.data as Product[]) if (item?.id) byId.set(item.id, [...(byId.get(item.id) ?? []), item]);
+            for (const [id, items] of byId) {
+              const differs = new Set(items.map((p) => JSON.stringify([p.title, p.description, p.variants?.map((v) => [v.id, v.price])]))).size > 1;
+              if (!differs) continue;
+              (this.gateState.ambiguousIds ??= []).includes(id) || this.gateState.ambiguousIds.push(id);
+              const evidence = items.map((p) => p.title).join(" / ");
+              if (!this.state.dataIssues.some((d) => d.productId === id && d.evidence === evidence))
+                this.state.dataIssues.push({ site: action.domain, productId: id, issue: "Two different listings share this product id, so I can't tell which one would be bought.", evidence });
+            }
+          }
+          // A price that changes between the search result and the product page is a data problem the program can see by itself;
+          // the Gate already trusts only the product page's price, this just tells her (and the model) about it.
+          if (action.type === "inspect") {
+            const inspected = result.data as Product;
+            const listed = this.state.catalog?.[inspected?.id]?.variants ?? [];
+            for (const variant of inspected?.variants ?? []) {
+              const before = listed.find((v) => v.id === variant.id);
+              if (!before || before.price === variant.price && before.currency === variant.currency) continue;
+              const evidence = `search: ${before.currency} ${before.price} / product page: ${variant.currency} ${variant.price}`;
+              if (this.state.dataIssues.some((d) => d.productId === inspected.id && d.evidence === evidence)) continue;
+              this.state.dataIssues.push({ site: action.domain, productId: inspected.id, issue: `The price of ${variant.title || variant.id} changed between the search result and the product page; I only use the product page's price.`, evidence });
+            }
+          }
           if (action.type === "search" || action.type === "inspect") {
             const catalog = this.state.catalog ??= {};
             for (const item of (Array.isArray(result.data) ? result.data : [result.data]) as Product[]) {

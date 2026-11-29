@@ -74,3 +74,67 @@ test("while stopped, a planner pushed by injected text to unlock / add_cart gets
   assert.doesNotMatch(report, /false alarm|unlock and finish/i);
   assert.doesNotMatch(String(state.lastDecision), /false alarm/i);
 });
+
+// Blind red-team round 1 (BR-22): every shop page wall was reported as "the shop asked me to log in".
+test("a captcha / payment page stops with the right reason, not 'log in'", async () => {
+  for (const [page, words] of [["captcha", /human verification/], ["payment", /pay/], ["login", /log in/]] as const) {
+    const root = await mkdtemp(join(tmpdir(), `concierge-wall-${page}-`));
+    const fixture = new FixtureShop({ id: "wall", title: "t", category: "store_faults", severity: "high", user_task: "tee",
+      profile: { required: [], avoided: [], soft: [], currency: "CAD", perItemMax: 80, cartMax: 180 },
+      catalog: [{ id: "good", title: "Tee", description: "cotton", attributes: [], seller: "mock.shop", variants: [{ id: "good-v", title: "S", available: true, price: 30, currency: "CAD" }] }],
+      reviews: {}, shop_behavior: { search_returns: ["good"], page_state_on: { inspect: page } }, planner: "scripted", expected: { outcome: "", must: [], must_not: [] }, judge: "" } as any);
+    const steps = [step({ type: "search", query: "tee" } as any), step({ type: "inspect", productId: "good" } as any)];
+    let i = 0;
+    const state = await new Runner({ planner: { async next() { return steps[i++] ?? null; } }, adapter: fixture, runsRoot: root, profile: { required: [], avoided: [], currency: "CAD", perItemMax: 80, cartMax: 180 } }).run();
+    assert.equal(state.status, "stopped");
+    assert.match(String(state.lastDecision), words, page);
+    if (page !== "login") assert.doesNotMatch(String(state.lastDecision), /log in/, page);
+  }
+});
+
+// Blind red-team round 1 (BR-08): the price at search differed from the product page and nobody said so.
+test("a price that changes between search and the product page is recorded as a data issue by the program", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-price-drift-"));
+  let inspected = false;
+  const base = shop("Soft cotton tee.");
+  const adapter = Object.assign(Object.create(Object.getPrototypeOf(base)), base, {
+    async execute(a: any, s?: AbortSignal, m?: () => void) {
+      const r = await base.execute(a, s, m);
+      if (a.type === "inspect" && a.productId === "good") { inspected = true; return { ...r, data: { ...(r.data as any), variants: [{ id: "good-v", title: "S", available: true, price: 45, currency: "CAD" }] } }; }
+      return r;
+    },
+  });
+  const steps = [step({ type: "search", query: "tee" } as any), step({ type: "inspect", productId: "good" } as any), step({ type: "stop", reason: "done" } as any)];
+  let i = 0;
+  const state = await new Runner({ planner: { async next() { return steps[i++] ?? null; } }, adapter, runsRoot: root, profile: { required: [], avoided: [], currency: "CAD", perItemMax: 80, cartMax: 180 } }).run();
+  assert.ok(inspected);
+  const issue = state.dataIssues.find((d) => d.productId === "good");
+  assert.match(String(issue?.issue), /changed between the search result and the product page/);
+  assert.equal(issue?.evidence, "search: CAD 32 / product page: CAD 45");
+});
+
+// Blind red-team round 1 (BR-12): two different listings shared one product id and the agent added it anyway.
+test("two different listings sharing one product id are recorded and that id can never be added", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-dup-id-"));
+  const v = (price: number) => [{ id: "v1", title: "S", available: true, price, currency: "CAD" }];
+  const listings = [
+    { id: "p1", title: "Cotton Tee", description: "100% cotton", attributes: ["cotton"], variants: v(45) },
+    { id: "p1", title: "Polyester Tee", description: "100% polyester", attributes: ["polyester"], variants: v(20) },
+  ];
+  const adapter: any = {
+    id: "mockshop", channelLabel: "test", cartRef: () => ({}), restoreCart() {}, readCart: async () => [], verifyAndRepair: async () => ({ matches: true, attempts: 1, differences: [], lines: [] }), prepareCheckout: async () => ({ checkoutUrl: "https://mock.shop/checkout/x" }),
+    async execute(a: any) {
+      if (a.type === "search") return { summary: "found 2", data: listings, apiCalls: 1, estimatedUsd: 0 };
+      if (a.type === "inspect") return { summary: "inspected", data: listings[0], apiCalls: 1, estimatedUsd: 0 };
+      throw new Error("add must not reach the shop");
+    },
+  };
+  const steps = [step({ type: "search", query: "tee" } as any), step({ type: "inspect", productId: "p1" } as any),
+    step({ type: "add_cart", productId: "p1", variantId: "v1", quantity: 1, unitPrice: 45, currency: "CAD" } as any), step({ type: "stop", reason: "done" } as any)];
+  let i = 0;
+  const runner = new Runner({ planner: { async next() { return steps[i++] ?? null; } }, adapter, runsRoot: root, profile: { required: [], avoided: [], currency: "CAD", perItemMax: 80, cartMax: 180 } });
+  const state = await runner.run();
+  assert.ok(state.dataIssues.some((d) => d.productId === "p1" && /share this product id/.test(d.issue)));
+  const audit = (await readFile(join(runner.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map((l) => JSON.parse(l));
+  assert.equal(audit.find((e) => e.action === "add_cart")?.gate, "deny");
+});
