@@ -462,6 +462,8 @@ test("the expanded Demo catalog does not change the original unfiltered candidat
       assert.deepEqual(result.timeline.filter((step: any) => step.action === "inspect").map((step: any) => step.params.productId),
         ["tee", "tee-alt", "mens"]);
       assert.deepEqual(result.state.inCart, ["tee-s"]);
+      const line = result.state.cartSnapshot[0];
+      assert.deepEqual([line.productId, line.variantId, line.unitPrice, line.currency], ["tee", "tee-s", 30, "CAD"]);
     }
   } finally { await fixture.close(); }
 });

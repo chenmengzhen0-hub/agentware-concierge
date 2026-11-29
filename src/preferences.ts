@@ -1,7 +1,49 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Profile } from "./runner.ts";
-import { normalizeStyles, type StyleDirection } from "./styles.ts";
+import { normalizeStyles, resolveStyles, type StyleDirection } from "./styles.ts";
+import { hasTerm, sizeInTask } from "./gate.ts";
+import { inferGender } from "./product-gender.ts";
+import { shoppingCategory, usesNumericSizes } from "./knowledge/categories.ts";
+
+export function taskProfile<T extends Profile & { styles?: StyleDirection[] }>(task: string, base: T): T {
+  const limit = Number(task.match(/(?:\b(?:under|up to|at most|max(?:imum)?|budget(?: of)?|no more than|within)\s*(?:[:：]\s*)?|(?:预算|不超过|最多)\s*[:：]?\s*)(?:(?:CAD|GBP)\s*|CA(?=\$))?[£$]?\s*(\d+(?:\.\d{1,2})?)(?![\d.])/i)?.[1]);
+  const numericShoeSize = usesNumericSizes(shoppingCategory(task))
+    ? task.match(/\bsize\s*(\d+(?:\.\d+)?)\b|(?:^|[^\d.])(\d+(?:\.\d+)?)\s*码/i)
+    : undefined;
+  return { ...base, styles: resolveStyles(base.styles, task), size: numericShoeSize?.[1] ?? numericShoeSize?.[2] ?? sizeInTask(task) ?? base.size, ...inferGender(task, [...base.required, ...(base.about ?? [])]),
+    perItemMax: Number.isFinite(limit) ? Math.min(base.perItemMax, limit) : base.perItemMax };
+}
+
+const colours: Record<string, string> = {
+  黑: "black", 白: "white", 蓝: "blue", 深蓝: "navy", 灰: "grey", 绿: "green", 红: "red",
+  粉: "pink", 紫: "purple", 黄: "yellow", 棕: "brown", 米: "beige",
+};
+const fibres: Record<string, string> = {
+  棉: "cotton", 纯棉: "cotton", 涤纶: "polyester", 尼龙: "nylon", 羊毛: "wool", 亚麻: "linen", 化纤: "synthetics",
+};
+const materialTerms = ["cotton", "polyester", "nylon", "wool", "linen", "elastane", "leather", "viscose", "acrylic", "silk"];
+const colourTerms = [...new Set(Object.values(colours)), "gray", "ocean", "olive", "cream", "teal", "orange", "charcoal", "jam"];
+const shoppingTerms = [...materialTerms, ...colourTerms];
+
+function preferenceText(text: string): string {
+  return text.toLowerCase().replace(/深蓝|[黑白蓝灰绿红粉紫黄棕米]色/g, word => ` ${colours[word.replace(/色$/, "")]} `)
+    .replace(/纯棉|涤纶|尼龙|羊毛|亚麻|化纤|棉/g, word => ` ${fibres[word]} `);
+}
+
+export function taskTerms(task: string) {
+  const text = preferenceText(task);
+  const termPattern = [...shoppingTerms, "synthetics?"].join("|");
+  const avoidList = new RegExp(`(?:\\b(?:no|not|avoid|without|except|don['’]t (?:want|like))\\b|不要|不想要|不喜欢|避开|拒绝)\\s*(?:any\\s+)?((?:${termPattern})\\b(?:\\s*(?:,|，|、|\\band\\b|\\bor\\b|和|或)\\s*(?:${termPattern})\\b)*)`, "gi");
+  const avoidedText = [...text.matchAll(avoidList)].map(match => match[1]).join(" ");
+  const avoided = shoppingTerms.filter(term => hasTerm(avoidedText, term));
+  if (/\bsynthetics?\b/.test(avoidedText)) avoided.push("polyester", "nylon", "elastane", "acrylic");
+  const liked = shoppingTerms.filter(term => hasTerm(text, term) && !avoided.includes(term));
+  return { liked, avoided };
+}
+
+export const isMaterial = (term: string) => materialTerms.includes(term);
+export const hasColour = (text: string) => colourTerms.some(colour => hasTerm(text, colour));
 
 export type SavedPreferences = Profile & { about: string[]; styles?: StyleDirection[] };
 

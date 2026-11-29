@@ -36,3 +36,29 @@ export function humanizeGateStop(reason: string): string {
   if (/Payment|checkout completion/i.test(reason)) return stopReason("shop_page", { page: "payment" });
   return reason;
 }
+
+/** Real shops: the stop reason is what she reads; keep the engineering in the audit log. */
+export const STOP_REASON_RULES = `The stop reason is shown to her as-is, so write it for her: two or three short plain-English sentences — which shops you looked at (TALA, AYBL), the real reason nothing fit in words she understands, and one way she could loosen it. Never mention the Gate, product or variant ids, search terms, tool names, "data problems", or apologies about your own process.
+Good: "I looked at TALA and AYBL. Light colours, a soft feel and size S in stock didn't come together in any sports bra under £100. If you're open to a darker colour, AYBL's Staple Sports Bra in black fits everything else."
+Bad: "No candidate meets the hard constraints. Searches: TALA 'sports bra', 'comfortable bra'… Variant gid://shopify/ProductVariant/1 does not belong to the verified product; a repeated query should not have happened."`;
+
+export function assortmentStop(shop: string, category: string, alternatives: string[]): string {
+  return `${shop} doesn't sell ${category}. It has: ${alternatives.join(", ")}. Try one of those, or add a model key for real shops.`;
+}
+
+export function selectionStop(shop: string, category: string, products: import("./adapters/types.ts").Product[],
+    profile: import("./runner.ts").Profile, ranking: ReturnType<typeof import("./recommendation.ts").candidateRanking>, alternatives?: string[]): string {
+  const checked = products.flatMap(product => product.variants.map(variant => ({ product, variant })));
+  const stocked = checked.filter(({ variant }) => variant.available);
+  const sized = stocked.filter(({ variant }) => ranking.fitsSize(variant));
+  const priced = sized.filter(({ variant }) => variant.currency === profile.currency);
+  const cheapest = Math.min(...priced.map(({ variant }) => variant.price));
+  if (checked.length && !stocked.length) return `${shop} has ${category}, but every size is sold out right now.${alternatives ? ` Try another item (it also has: ${alternatives.filter(item => item !== category).join(", ")}), or add a model key for real shops.` : " Try another item."}`;
+  if (stocked.length && !sized.length && profile.size) return `${shop} has ${category} in stock, but none in size ${profile.size}.`;
+  if (priced.length && priced.length === sized.length && cheapest > ranking.budget)
+    return `The cheapest in-stock match for ${category}${profile.size ? ` in size ${profile.size}` : ""} is ${profile.currency} ${cheapest}, over your budget of ${profile.currency} ${ranking.budget}.`;
+  const exclusions = priced.filter(({ variant }) => variant.price <= ranking.budget).map(({ product, variant }) => ranking.exclusion(product, variant));
+  if (exclusions.length && exclusions.every(Boolean))
+    return `In-stock ${category} within budget didn't meet your preferences: ${[...new Set(exclusions.map(reason => reason?.replace(/\.$/, "")))].join("; ")}.`;
+  return products.length ? "No candidate meets both preferences and budget" : `I couldn't find ${category} at ${shop}. Try another item.`;
+}

@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { humanUnlock, setStop, StopController } from "../src/stop.ts";
 import { Runner } from "../src/runner.ts";
-import { ScriptedPlanner } from "../src/planner.ts";
+import { RulePlanner, ScriptedPlanner } from "../src/planner.ts";
+import { ALEX_TASK, mockProfile } from "../src/profiles.ts";
 import { MockShopAdapter } from "../src/adapters/mockshop.ts";
 import type { Planner, PlannerFeedback } from "../src/planner.ts";
 
@@ -122,7 +123,7 @@ test("resume reattaches the stopped run's cart, verifies it, then only hands off
   const line = { productId: "p", variantId: "v", quantity: 1, unitPrice: 42, currency: "CAD" };
   const adapter = MockShopAdapter.forTest({ cartLines: [{ ...line, lineId: "l1" }] });
   const resumeFrom = { step: 5, status: "stopped" as const, cartSnapshot: [], candidates: [], dataIssues: [], stopped: true, cumulativeCost: { modelTokens: 0, upstreamApiCalls: 0, estimatedUsd: 0 }, cartRef: { cartId: "c1", expectedLine: line }, cartTotal: 42 };
-  const runner = new Runner({ planner: new ScriptedPlanner(), adapter, runsRoot: root, resumeAfterUnlock: true, resumeFrom });
+  const runner = new Runner({ planner: new RulePlanner({ shop: adapter, profile: mockProfile(), task: ALEX_TASK }), adapter, runsRoot: root, resumeAfterUnlock: true, resumeFrom });
   const state = await runner.run();
   const actions = (await readFile(join(runner.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map((l) => JSON.parse(l));
   assert.deepEqual(actions.map((a) => a.action), ["verify_cart", "prepare_checkout"]);

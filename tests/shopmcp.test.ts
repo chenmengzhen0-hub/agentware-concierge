@@ -125,6 +125,21 @@ test("Shop MCP products keep image and product URL fields from the recorded resp
   assert.equal(product?.productUrl, "https://aybl.com/products/leggings");
 });
 
+test("Shop MCP search keeps same-merchant sports bra hits regardless of title category", async () => {
+  const domain = "abulfit.myshopify.com";
+  const fake = async (_url: string, init?: RequestInit) => {
+    const request = JSON.parse(String(init?.body));
+    const result = request.method === "tools/list" ? { tools: [{ name: "search_catalog" }] } :
+      { structuredContent: { catalog: { products: [
+        { id: "crop-top", title: "Staple Crop Top", seller: { domain } },
+        { id: "bralette", title: "Empower Seamless Bralette", seller: { domain } },
+      ] } } };
+    return Response.json({ jsonrpc: "2.0", id: request.id, result });
+  };
+  const adapter = new ShopMcpAdapter("AYBL", domain, fake);
+  assert.deepEqual((await adapter.search("sports bra")).map(p => p.id), ["crop-top", "bralette"]);
+});
+
 test("a size-M task searches and inspects the shop for M, not the old hard-coded S", async () => {
   const { Runner } = await import("../src/runner.ts");
   const { ScriptedPlanner } = await import("../src/planner.ts");

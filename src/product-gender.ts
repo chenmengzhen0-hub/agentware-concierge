@@ -1,6 +1,7 @@
 export type StyleGender = "women" | "men";
 export interface GenderProfile { gender?: StyleGender; genderSource?: "task" | "inferred" }
 export type WornBy = "woman" | "man" | "no person" | "unclear";
+export const isStyleDenial = (reason: string) => /^Looks like a (?:men|women)'s style —/.test(reason);
 export interface GenderEvidence { gender: StyleGender; reason: string; /** weak = a hint only (a tall model): ranks last with a note, never excludes. */ weak?: boolean }
 
 const women = /\b(?:women(?:['’]s)?|womens|ladies|female)\b/i;

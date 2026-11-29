@@ -49,6 +49,14 @@ export function styleRules(styles: readonly StyleDirection[]): string {
   return styles.length ? styles.map((style) => RULES[style]).join("\n") : "Style direction: none chosen. Do not assume she wants to cover up or to show her figure.";
 }
 
+/** Evidence on a listing, not a new hard requirement or a preference inferred for the person. */
+export function styleScore(styles: readonly StyleDirection[], texts: readonly string[]): number {
+  const text = texts.join(" ");
+  return styles.filter(style => style === "eco" ? ecoEvidence(texts).length > 0 :
+    style === "low-key" ? /\b(?:squat[- ]proof|opaque|non[- ]see[- ]through|no front seam|full coverage|heavyweight|lined)\b/i.test(text) :
+    /\b(?:scrunch|sculpt|contour|push[- ]up|plunge|fitted|ribbed|bodycon)\b/i.test(text)).length;
+}
+
 const ECO_CLAIM = /recycled (?:polyester|nylon|polyamide|fibres?|fabric)|organic cotton|tencel|lyocell|\bgots\b|oeko-?tex|bluesign|\bgrs\b|global recycled standard/gi;
 
 /** The sustainability claims the store's own text makes, verbatim; none means the item must not be called eco. */

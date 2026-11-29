@@ -6,7 +6,19 @@ import { join } from "node:path";
 import { check } from "../src/gate.ts";
 import { loadPolicy, readActiveCart } from "../src/runner.ts";
 import { isShopUnreachable, shopUnreachable, shopsUnreachable, stopReason } from "../src/stop-reasons.ts";
-import { RealDemoPlanner } from "../src/real-planner.ts";
+import { RulePlanner } from "../src/planner.ts";
+import { REAL_SHOPS } from "../src/adapters/shopmcp.ts";
+import { readFileSync } from "node:fs";
+
+test("npm demo and demo:real both enter the keyless RulePlanner branch", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(manifest.scripts.demo, "tsx src/cli.ts demo");
+  assert.equal(manifest.scripts["demo:real"], "tsx src/cli.ts demo-real");
+  const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  assert.match(cli, /command === "demo-real"/);
+  assert.match(cli, /real \? new ShopMcpRouter\(\) : new MockShopAdapter\(\)/);
+  assert.match(cli, /command === "live-test-ds"\s*\? liveModelPlanner\(\)\s*:\s*new RulePlanner\(\{ shop: adapter, profile, task,/);
+});
 import { resolveProfile, resolveStartMode } from "../src/start-request.ts";
 // @ts-expect-error browser module is intentionally plain JavaScript
 import { englishReason, searchedLine, shouldShowAdjust, timelineMessage } from "../public/concierge.js";
@@ -21,7 +33,8 @@ test("shop modes expose only their own stores at the Gate", () => {
 });
 
 test("keyless real planner searches the person's task, never Alex's leggings", async () => {
-  const action = await new RealDemoPlanner("long sports socks", { required: [], avoided: [], soft: [], currency: "GBP", perItemMax: 45, cartMax: 100 }).next([]);
+  const action = await new RulePlanner({ shop: REAL_SHOPS, task: "long sports socks",
+    profile: { required: [], avoided: [], soft: [], currency: "GBP", perItemMax: 45, cartMax: 100 } }).next([]);
   assert.equal(action?.type, "search");
   assert.equal(action && "query" in action ? action.query : undefined, "long sports socks");
 });

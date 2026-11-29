@@ -4,12 +4,65 @@
  * derived here — the model never estimates them.
  */
 
-import { candidateVerdict, hasTerm, type ObservedProduct } from "./gate.ts";
-import { ecoEvidence, withoutUnbackedEco } from "./styles.ts";
+import { candidateVerdict, hasTerm, sizeProblem, type ObservedProduct } from "./gate.ts";
+import { ecoEvidence, styleScore, withoutUnbackedEco } from "./styles.ts";
 import { requiredTermVerdict } from "./terms.ts";
 import { summariseReviews, type Review, type ReviewSummary } from "./reviews.ts";
 import { addBudget, budgetMoney } from "./add-budget.ts";
 import { pairingChoices, pairingExplanation, productMatch, type MatchKind, type PairingContext } from "./pairing.ts";
+import { styleDenial, styleEvidence, isUnisex } from "./product-gender.ts";
+import { shoppingCategory, usesNumericSizes } from "./knowledge/categories.ts";
+import { taskTerms, isMaterial, hasColour } from "./preferences.ts";
+import type { Product } from "./adapters/types.ts";
+import type { Profile } from "./runner.ts";
+import type { StyleDirection } from "./styles.ts";
+
+export function candidateRanking(task: string, profile: Profile & { soft?: string[]; styles?: StyleDirection[] }, catalogOrder = false) {
+  const category = shoppingCategory(task);
+  const numericShoeSize = usesNumericSizes(category) ? profile.size : undefined;
+  const budget = Math.min(profile.perItemMax, profile.cartMax);
+  type Variant = Product["variants"][number];
+  const fitsSize = (variant: Variant) => numericShoeSize
+    ? variant.title.split("/")[0]?.trim() === numericShoeSize
+    : !profile.size || !sizeProblem(variant.title, profile.size);
+  const terms = taskTerms(task);
+  const liked = [...new Set([...terms.liked, ...taskTerms(profile.soft?.join(" ") ?? "").liked])];
+  const avoided = terms.avoided;
+  const productPreferences = (product: Product) => {
+    const evidence = styleEvidence(product.title, product.description, product.attributes);
+    const gender = profile.gender;
+    const unisex = isUnisex([product.title, ...product.attributes].join(" "));
+    const genderDenial = gender ? styleDenial(gender, evidence, undefined, unisex) : undefined;
+    const verdict = candidateVerdict(product, profile);
+    const genderScore = gender && evidence.some(item => item.gender === gender && !item.weak) ? 2 : 0;
+    const style = styleScore(profile.styles ?? [], [product.title, product.description, ...product.attributes]);
+    const variantPreferences = (variant: Variant) => {
+      const matches = (term: string) => isMaterial(term)
+        ? requiredTermVerdict(product.attributes, term).status === "yes"
+        : hasTerm(variant.title, term) || hasTerm(product.title, term) ||
+          (!/[/|]/.test(variant.title) && !hasColour(variant.title) && hasTerm(product.description, term));
+      const avoidedTerm = avoided.find(term => isMaterial(term)
+        ? product.attributes.some(attr => hasTerm(attr, term))
+        : matches(term));
+      return { avoidedTerm, score: catalogOrder ? 0 : genderScore + liked.filter(matches).length + style };
+    };
+    return { genderDenial, verdict, variantPreferences };
+  };
+  const rank = (product: Product) => {
+    const { genderDenial, verdict, variantPreferences } = productPreferences(product);
+    if (genderDenial || !verdict.pass) return [];
+    return product.variants.flatMap(variant => {
+      if (!variant.available || variant.currency !== profile.currency || variant.price > budget || !fitsSize(variant)) return [];
+      const { avoidedTerm, score } = variantPreferences(variant);
+      return avoidedTerm ? [] : [{ variant, score }];
+    }).sort((a, b) => b.score - a.score || a.variant.price - b.variant.price);
+  };
+  return { rank, fitsSize, budget, exclusion(product: Product, variant: Variant) {
+    const { genderDenial, verdict, variantPreferences } = productPreferences(product);
+    const term = variantPreferences(variant).avoidedTerm;
+    return genderDenial ?? (!verdict.pass ? verdict.reason : term ? `you avoid ${term}` : undefined);
+  } };
+}
 
 export interface NotMetItem { preference: string; reason: string }
 

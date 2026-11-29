@@ -1,7 +1,9 @@
 import { addBudget, budgetMoney } from "./add-budget.ts";
-import { candidateVerdict, sizeOf, type ObservedProduct } from "./gate.ts";
-import { demoCategory, demoListing } from "./demo-catalog.ts";
-import { demoVariantRanker } from "./demo-preferences.ts";
+import { sizeOf, type ObservedProduct } from "./gate.ts";
+import { MOCK_SHOP } from "./adapters/mockshop.ts";
+import type { ShopKnowledge } from "./adapters/types.ts";
+import { shoppingCategory } from "./knowledge/categories.ts";
+import { candidateRanking } from "./recommendation.ts";
 import type { Profile } from "./runner.ts";
 
 export type MatchKind = "same_series" | "colour_match" | "category_match";
@@ -53,8 +55,10 @@ export function seriesName(title: string): string {
     name.replace(/\b(?:high[ -]waist(?:ed)?|sports bralettes?|sports bras?|bras?|cycling shorts|shorts|leggings?|joggers?|pants|trousers|tank tops?|crop tops?|tops?|vests?|t-?shirts?|tees?|hoodies|hoodie|skirts?|socks?)\b/gi, " ").replace(/\s+/g, " ").trim();
 }
 
-export function officialQuery(pair: PairingContext): string {
-  if (pair.shop === "mock.shop") return demoListing(pair.category)?.query ?? pair.category;
+const shopKnowledge = (domain: string): ShopKnowledge | undefined => domain === MOCK_SHOP.domain ? MOCK_SHOP : undefined;
+
+export function officialQuery(pair: PairingContext, shop = shopKnowledge(pair.shop)): string {
+  if (shop?.catalog) return shop.catalog[pair.category]?.query ?? pair.category;
   return [seriesName(pair.items[0]!.name), pair.category].filter(Boolean).join(" ");
 }
 
@@ -72,19 +76,19 @@ export function pairingContext(state: any, request: string): PairingContext {
   });
   const target = pairingTarget(request);
   const category = shop === "mock.shop" && items.length
-    ? demoCategory(target) ?? (!target || /^(?:find|add|get|buy)?\s*(?:me\s+)?(?:a\s+)?(?:something|a match|matching piece|something matching)?\s*$|^(?:配套|搭配|配套的|找个配套的|配一件)$/i.test(target)
-      ? (demoListing("t-shirts")?.title.test(items[0]!.name) ? "sweatpants" : "t-shirts")
+    ? shoppingCategory(target) ?? (!target || /^(?:find|add|get|buy)?\s*(?:me\s+)?(?:a\s+)?(?:something|a match|matching piece|something matching)?\s*$|^(?:配套|搭配|配套的|找个配套的|配一件)$/i.test(target)
+      ? (shoppingCategory(items[0]!.name) === "t-shirts" ? "sweatpants" : "t-shirts")
       : "the requested item")
     : requestedCategory(request);
   return { items, request, category, shop, remaining: Math.max(0, Number((state.profile?.cartMax - (state.cartTotal ?? 0)).toFixed(2))) };
 }
 
-export function productMatch(pair: PairingContext, product: ObservedProduct, variantId: string): MatchKind | undefined {
+export function productMatch(pair: PairingContext, product: ObservedProduct, variantId: string, shop = shopKnowledge(pair.shop)): MatchKind | undefined {
   const first = pair.items[0]!;
   const title = product.title ?? "";
   const colour = normalize(itemColour(title, product.variants.find(v => v.id === variantId)?.title));
   const anchorColour = normalize(first.colour);
-  const categoryMatch = pair.shop === "mock.shop" && demoListing(pair.category)?.title.test(title) ? "category_match" : undefined;
+  const categoryMatch = shop?.catalog?.[pair.category]?.title.test(title) ? "category_match" : undefined;
   if (!anchorColour || !colour) return categoryMatch;
   const series = normalize(seriesName(first.name));
   const sameSeries = series && normalize(seriesName(title)) === series;
@@ -107,21 +111,21 @@ Second choice: inspect a colour/style match, ideally cheaper; show it as Runner-
 }
 
 export function pairingChoices(pair: PairingContext, observed: Record<string, ObservedProduct>,
-    profile: Profile, inCart: string[] = []) {
+    profile: Profile, inCart: string[] = [], shop = shopKnowledge(pair.shop)) {
   const categoryPattern = categories.find(([, name]) => name === pair.category)?.[0];
-  const demo = pair.shop === "mock.shop";
-  const demoRank = demo ? demoVariantRanker(pairingTarget(pair.request), { ...profile, perItemMax: Infinity, cartMax: Infinity }) : undefined;
+  const listing = shop?.catalog?.[pair.category];
+  const targetSize = profile.size ?? (shop?.catalog ? undefined : "S");
+  const rank = candidateRanking(pairingTarget(pair.request), { ...profile, size: targetSize, perItemMax: Infinity, cartMax: Infinity }).rank;
   const choices = Object.entries(observed).flatMap(([productId, product]) => {
-    if (demo ? !demoListing(pair.category)?.title.test(product.title ?? "") : categoryPattern && !categoryPattern.test(product.title ?? "")) return [];
-    const ranked = demoRank?.({ ...product, id: productId, title: product.title ?? "", description: product.attributes.join(" "),
+    if (shop?.catalog ? !listing?.title.test(product.title ?? "") : categoryPattern && !categoryPattern.test(product.title ?? "")) return [];
+    const ranked = rank({ ...product, id: productId, title: product.title ?? "", description: product.attributes.join(" "),
       variants: product.variants.map(variant => ({ ...variant, title: variant.title ?? "" })) });
     return product.variants.flatMap(variant => {
       if (inCart.includes(variant.id)) return [];
-      const pick = ranked?.find(entry => entry.variant.id === variant.id);
-      if (ranked && !pick) return [];
-      if (pair.shop !== "mock.shop" && sizeOf(variant.title) !== ((profile as { size?: string }).size ?? "S").toUpperCase()) return [];
-      const match = productMatch(pair, product, variant.id);
-      if (!match || !candidateVerdict({ ...product, variants: [variant] }, { ...profile, perItemMax: Infinity }).pass) return [];
+      const pick = ranked.find(entry => entry.variant.id === variant.id);
+      if (!pick || (!shop?.catalog && sizeOf(variant.title) !== targetSize?.toUpperCase())) return [];
+      const match = productMatch(pair, product, variant.id, shop);
+      if (!match) return [];
       return [{ productId, product, variant, match, score: pick?.score ?? 0, sameShop: (product.site ?? "mock.shop") === pair.shop,
         over: addBudget(profile, profile.cartMax - pair.remaining, variant.price).over }];
     });
