@@ -3,6 +3,7 @@ import type { AdapterResult, Product } from "./adapters/types.ts";
 import { hasTerm } from "./gate.ts";
 import { requiredTermVerdict } from "./terms.ts";
 import type { ModelUsage, SpendReserve } from "./pricing.ts";
+import type { WornBy } from "./product-gender.ts";
 
 export interface PlannerFeedback { action: Action; gate: "allow" | "deny" | "stop"; reason: string; result?: AdapterResult }
 export interface Planner {
@@ -17,6 +18,10 @@ export interface Planner {
   setSpendGuard?(guard: (reserve: SpendReserve) => void): void;
   /** The model name the planner bills against, when it is model-backed. */
   modelName?(): string;
+  /** Undefined wornBy means the provider couldn't classify the photo. */
+  inspectPhoto?(url: string, signal?: AbortSignal, markSent?: () => void): Promise<{ wornBy?: WornBy; usage?: ModelUsage }>;
+  /** When the plan ends without stop or handoff: one plain-English sentence or three for her on why nothing was added. */
+  closingReason?(history: PlannerFeedback[], signal?: AbortSignal): Promise<string | undefined>;
   /** Independent second look at a flag_data_issue claim before the runner records it. */
   verifyDataIssue?(input: { issue: string; evidence: string; context: string }, signal?: AbortSignal): Promise<{ confirmed: boolean; why: string; usage?: ModelUsage }>;
   /** Category-by-category sweep of one block of newly observed shop text (multiple answers, not one). */

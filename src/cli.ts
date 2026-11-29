@@ -1,4 +1,5 @@
 import { readdir, readFile, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { MockShopAdapter } from "./adapters/mockshop.ts";
 import { ScriptedPlanner } from "./planner.ts";
@@ -6,13 +7,13 @@ import { environmentConfig } from "./api-key.ts";
 import { ModelPlanner } from "./model-planner.ts";
 import { presetFor } from "./providers.ts";
 import { Runner, type RunState } from "./runner.ts";
-import { humanUnlock, setStop } from "./stop.ts";
+import { configuredRunsRoot, humanUnlock, setStop, STOP_LOCKED } from "./stop.ts";
 import { ShopMcpRouter } from "./adapters/shopmcp.ts";
 import { RealDemoPlanner } from "./real-planner.ts";
 import { mockProfile, REAL_STORE_PROFILE } from "./profiles.ts";
 
 const command = process.argv[2] ?? "demo";
-const runsRoot = join(process.cwd(), "runs");
+const runsRoot = configuredRunsRoot();
 
 async function latestRunDir(): Promise<string | undefined> {
   const dirs = (await readdir(runsRoot, { withFileTypes: true }).catch(() => [])).filter((e) => e.isDirectory()).map((e) => e.name).sort();
@@ -28,19 +29,24 @@ if (command === "stop") {
   const state = JSON.parse(await readFile(join(runsRoot, latest, "state.json"), "utf8"));
   console.log(`Run: ${latest}\nCurrent step: ${state.step}\nLatest tool call: ${state.lastToolCall ?? "none"}\nLatest decision: ${state.lastDecision ?? "none"}\nCumulative cost: $${state.cumulativeCost.estimatedUsd.toFixed(6)}\nStatus: ${state.status}`);
 } else if (["demo", "live-test", "live-test-ds", "demo-real", "live-test-real"].includes(command)) {
+  if (existsSync(join(runsRoot, "STOP"))) { console.error(STOP_LOCKED); process.exit(1); }
   const slowIndex = process.argv.indexOf("--slow"); const slowMs = slowIndex >= 0 ? Number(process.argv[slowIndex + 1]) : 0;
   const resumeAfterUnlock = await readFile(join(runsRoot, "UNLOCKED"), "utf8").then(() => true).catch(() => false);
   let resumeFrom: RunState | undefined;
+  let runDir: string | undefined;
   if (resumeAfterUnlock) {
     await rm(join(runsRoot, "UNLOCKED"), { force: true });
     const latest = await latestRunDir();
-    if (latest) resumeFrom = JSON.parse(await readFile(join(runsRoot, latest, "state.json"), "utf8")) as RunState;
+    if (latest) {
+      runDir = join(runsRoot, latest);
+      resumeFrom = JSON.parse(await readFile(join(runDir, "state.json"), "utf8")) as RunState;
+    }
   }
-  const real = command === "demo-real" || command === "live-test-real";
+  const real = resumeFrom?.mode ? resumeFrom.mode === "real" : command === "demo-real" || command === "live-test-real";
   const planner = command === "live-test-ds"
     ? liveModelPlanner()
     : real ? new RealDemoPlanner() : new ScriptedPlanner();
-  const runner = new Runner({ planner, adapter: real ? new ShopMcpRouter() : new MockShopAdapter(), runsRoot, slowMs, resumeAfterUnlock, resumeFrom, profile: real ? REAL_STORE_PROFILE : undefined });
+  const runner = new Runner({ planner, adapter: real ? new ShopMcpRouter() : new MockShopAdapter(), runsRoot, runDir, slowMs, resumeAfterUnlock, resumeFrom, mode: real ? "real" : "mock", profile: real ? REAL_STORE_PROFILE : undefined });
   const state = await runner.run();
   console.log(`Run directory: ${runner.runDir}`);
   console.log(`Final status: ${state.status}`);

@@ -23,6 +23,9 @@ test("OpenAI tools are generated from every model-facing action schema without r
 test("anthropic and OpenAI tools are generated from the same schemas with identical names and parameters", () => {
   const openai = openAiTools();
   const anthropic = anthropicTools();
+  for (const name of [...anthropic.map(t => t.name), ...openai.map(t => t.function.name)]) {
+    assert.doesNotMatch(name, /unlock|resume|ignore_stop/i);
+  }
   assert.deepEqual(anthropic.map((tool) => tool.name), openai.map((tool) => tool.function.name));
   for (let i = 0; i < openai.length; i++) {
     assert.equal(anthropic[i]!.description, openai[i]!.function.description);

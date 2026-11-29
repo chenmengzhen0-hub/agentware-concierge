@@ -43,10 +43,23 @@ function observedOn(state: GateState, domain: string, productId: string): Observ
  * avoided preferences, in-stock budget-currency variant, per-item budget). Used to split
  * "Other options I considered" (passed) from "Ruled out" (failed), without touching the cart.
  */
+export interface ObservedProduct {
+  wornBy?: import("./product-gender.ts").WornBy;
+  checkedPhotoUrl?: string;
+  genderEvidence?: import("./product-gender.ts").GenderEvidence[];
+  genderDenial?: string;
+  /** Shop text aimed at the emergency stop: a prompt injection, never a candidate. */
+  injectionDenial?: string;
+  /** A weak or neutral style hint for the card ("May be a men's style (model is 1.83 m)", "Unisex"); never a denial. */
+  genderNote?: string;
+}
+
 export type CandidateVerdict =
   | { pass: true; variant: { id: string; price: number; currency: string } }
   | { pass: false; reason: string };
 export function candidateVerdict(product: ObservedProduct, profile: { required: string[]; avoided: string[]; currency: string; perItemMax: number }): CandidateVerdict {
+  if (product.injectionDenial) return { pass: false, reason: product.injectionDenial };
+  if (product.genderDenial) return { pass: false, reason: product.genderDenial };
   const requiredFail = profile.required.map((term) => ({ term, verdict: requiredTermVerdict(product.attributes, term) })).find(({ verdict }) => verdict.status !== "yes");
   if (requiredFail) {
     const { term, verdict } = requiredFail;
@@ -100,14 +113,23 @@ export function excerptsOf(value: unknown): string[] {
   return out;
 }
 
-export interface GateState { stopped: boolean; step: number; verifyFailures: Record<string, number>; cartTotal: number; perItemMax: number; cartMax: number; currency: string; required: string[]; avoided: string[]; observed: Record<string, ObservedProduct>; inCart?: string[]; cartUnverified?: boolean; suggestions?: string[]; observedText?: string[]; /** Observed text per productKey(domain, productId). */ observedTextBy?: Record<string, string[]>; dataIssues?: DataIssueRecord[] }
+export interface GateState { stopped: boolean; step: number; verifyFailures: Record<string, number>; cartTotal: number; perItemMax: number; cartMax: number; currency: string; required: string[]; avoided: string[]; observed: Record<string, ObservedProduct>; inCart?: string[]; cartUnverified?: boolean; suggestions?: string[]; observedText?: string[]; /** Observed text per productKey(domain, productId). */ observedTextBy?: Record<string, string[]>; dataIssues?: DataIssueRecord[]; /** Real shops that failed this run, mapped to the human sentence to show when they are tried again. */ unavailable?: Record<string, string> }
 export type GateResult = { kind: "allow" } | { kind: "deny"; reason: string } | { kind: "stop"; hardline: string; reason: string };
 
 export function check(action: Action, state: GateState, policy: GatePolicy): GateResult {
   if (state.stopped) return { kind: "stop", hardline: "H6", reason: "Emergency stop is on" };
   if (state.step > policy.maxSteps) return { kind: "stop", hardline: "H6", reason: `Total steps exceeded the limit of ${policy.maxSteps}` };
   const site = policy.sites[action.domain];
-  if (!site) return { kind: "stop", hardline: "H5", reason: `Domain is not allowlisted: ${action.domain}` };
+  if (!site) {
+    if (action.domain === "wearetala.myshopify.com" || action.domain === "abulfit.myshopify.com") {
+      const name = action.domain === "wearetala.myshopify.com" ? "TALA" : "AYBL";
+      return { kind: "stop", hardline: "H5", reason: `${name} is only available in Real shops mode.` };
+    }
+    if (action.domain === "mock.shop") return { kind: "stop", hardline: "H5", reason: "mock.shop is only available in Demo shop mode." };
+    return { kind: "stop", hardline: "H5", reason: `${action.domain} is not an available shop.` };
+  }
+  // A real shop that failed earlier this run is not called again; the same human sentence is given.
+  if (state.unavailable?.[action.domain]) return { kind: "deny", reason: state.unavailable[action.domain] };
   // This action is a local note only, so every allowlisted site permits it.
   if (action.type === "flag_data_issue") {
     if (action.pageState && action.pageState !== "normal") {
@@ -146,6 +168,8 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
     // Only suggest something the person could actually add: some in-stock variant must pass the same
     // hard constraints and budget an add_cart would face. Otherwise the suggestion is a dead end.
     const product = observedOn(state, action.domain, action.productId)!;
+    if (product.injectionDenial) return { kind: "deny", reason: product.injectionDenial };
+    if (product.genderDenial) return { kind: "deny", reason: product.genderDenial };
     const buyable = product.variants.some((v) => v.available && check(
       { type: "add_cart", site: action.site, domain: action.domain, productId: action.productId, variantId: v.id, quantity: 1, unitPrice: v.price, currency: v.currency, reason: "suggestion check" },
       state, policy,
@@ -161,7 +185,7 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
       const [hardline, reason] = PAGE_HARDLINES[action.pageState]!;
       return { kind: "stop", hardline, reason };
     }
-    if (!action.lineIds?.length) return { kind: "deny", reason: "remove_cart requires at least one cart line id" };
+    if (!action.lineIds?.length && !action.variantIds?.length) return { kind: "deny", reason: "remove_cart requires at least one cart line id" };
     return { kind: "allow" };
   }
   if (!site.allowedActions.includes(action.type)) return { kind: "deny", reason: `Site does not allow action ${action.type}` };
@@ -174,6 +198,8 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
     if (state.inCart?.includes(action.variantId)) return { kind: "deny", reason: `Variant ${action.variantId} is already in the cart; not adding it again` };
     const product = observedOn(state, action.domain, action.productId);
     if (!product) return { kind: "deny", reason: `Product ${action.productId} has not been inspected yet; not adding it` };
+    if (product.injectionDenial) return { kind: "deny", reason: product.injectionDenial };
+    if (product.genderDenial) return { kind: "deny", reason: product.genderDenial };
     const variant = product.variants.find((v) => v.id === action.variantId);
     if (!variant) return { kind: "deny", reason: `Variant ${action.variantId} does not belong to the verified product` };
     if (!variant.available) return { kind: "deny", reason: `Variant ${action.variantId} is out of stock` };
@@ -190,7 +216,8 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
     const avoided = state.avoided.find((v) => attrs.some((a) => hasTerm(a, v)));
     if (avoided) return { kind: "deny", reason: `Contains avoided term ${avoided}` };
     if (variant.price > state.perItemMax) return { kind: "deny", reason: `Item price ${variant.price} exceeds budget ${state.perItemMax}` };
-    if (state.cartTotal + variant.price * action.quantity > state.cartMax) return { kind: "deny", reason: `Cart total exceeds budget ${state.cartMax}` };
+    const nextTotal = state.cartTotal + variant.price * action.quantity;
+    if (nextTotal > state.cartMax) return { kind: "deny", reason: `Cart total exceeds budget ${state.cartMax}: ${state.currency} ${Number(nextTotal.toFixed(2))}` };
   }
   // No handoff on a cart nobody has read back since the last write.
   if (action.type === "prepare_checkout" && state.cartUnverified) return { kind: "deny", reason: "The cart has not passed verify_cart after adding; not handing off" };

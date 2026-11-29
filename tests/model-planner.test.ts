@@ -7,8 +7,71 @@ import { ModelPlanner } from "../src/model-planner.ts";
 import { anthropicTools, openAiTools } from "../src/tools.ts";
 import { Runner } from "../src/runner.ts";
 import { MockShopAdapter } from "../src/adapters/mockshop.ts";
+import { actionSchemas } from "../src/actions.ts";
+import { ConciergeService, type StartRequest } from "../src/service.ts";
+import { isPairingRequest, pairingContext, seriesName } from "../src/pairing.ts";
 
 const openaiToolName = openAiTools()[0]!.function.name;
+
+test("pairing context only includes handed-off names, colour, shop and price", async () => {
+  let request: StartRequest | undefined;
+  const service = new ConciergeService({ runsRoot: "", runFactory: (input) => {
+    request = input;
+    return { runDir: "", run: async () => {} };
+  } });
+  assert.equal(await service.startFollowUp({
+    taskContext: "Old task to exclude", lastDecision: "Old decision to exclude", candidates: [{ title: "Old candidate to exclude" }],
+    cartRef: { shop: "wearetala.myshopify.com", cartId: "private cart" }, cartTotal: 25, profile: { cartMax: 65, currency: "GBP" },
+    cartSnapshot: [{ productId: "private product id", title: "Sculpt Seamless Bra - Forest Green", currency: "GBP", unitPrice: 25 }],
+  }, "Matching leggings", undefined, true, true).then(r => r.accepted), true);
+  assert.equal(request?.roundSummary, undefined);
+  const prompts: string[] = [];
+  const make = (taskContext: string, pairing?: StartRequest["pairing"], holdBack?: boolean) => new ModelPlanner({
+    protocol: "openai", baseUrl: "https://example.test", model: "test", apiKey: "local-test", taskContext, pairing, holdBack,
+    fetcher: async (_url, init) => {
+      prompts.push(JSON.parse(String(init?.body)).messages.at(-1).content);
+      return openAiResponse("search", { query: "leggings", reason: "search" });
+    },
+  });
+  await make(request!.taskContext!, request!.pairing, request!.holdBack).next([]);
+  await make("Find leggings").next([]);
+  assert.match(prompts[0]!, /First choice: official match[\s\S]*Second choice: inspect a colour\/style match/);
+  assert.match(prompts[0]!, /Sculpt Seamless Bra[\s\S]*Forest Green/);
+  assert.match(prompts[0]!, /Sculpt Seamless leggings/);
+  assert.match(prompts[0]!, /Budget is strict: never present anything over budget\./);
+  assert.doesNotMatch(prompts[0]!, /Old .*to exclude|private cart|private product id/);
+  assert.doesNotMatch(prompts[1]!, /Previous round|Forest Green|Pairing request/);
+  assert.equal(seriesName("Sculpt Seamless Leggings - Forest Green"), "Sculpt Seamless");
+  for (const word of ["这件", "这个", "配套", "搭配", "配一条", "配一件", "同款", "MATCH", "matching", "goes with", "go with", "pair with", "to go with"]) assert.ok(isPairingRequest(word), word);
+  assert.equal(isPairingRequest("Find unmatched leggings"), false);
+  assert.equal(isPairingRequest("Find a matching bra and leggings set"), false);
+  assert.equal(isPairingRequest("找一套配套的运动服"), false);
+  assert.equal(pairingContext({}, "Find a matching sports bra to go with these leggings").category, "sports bra");
+  assert.equal(pairingContext({}, "Find socks to match this top").category, "socks");
+  assert.equal(pairingContext({}, "给这件运动内衣配一条裤子").category, "leggings");
+});
+
+test("a model cannot opt into human budget consent in either hold-back mode", async () => {
+  assert.doesNotMatch(JSON.stringify([Object.keys(actionSchemas.add_cart.shape), openAiTools(), anthropicTools()]), /overBudget|confirmOverBudget/);
+  for (const holdBack of [false, true]) {
+    const root = await mkdtemp(join(tmpdir(), "concierge-model-budget-"));
+    const planner = new ModelPlanner({
+      protocol: "openai", baseUrl: "https://example.test", model: "deepseek-flash", apiKey: "local-test", holdBack,
+      fetcher: async () => openAiResponse("add_cart", { productId: "p", variantId: "v", quantity: 1,
+        unitPrice: 84, currency: "CAD", reason: "test", overBudget: true }),
+    });
+    const runner = new Runner({ planner, adapter: MockShopAdapter.forTest({ cartLines: [] }), runsRoot: root, holdBack, resumeFrom: {
+      step: 1, status: "running", stopped: false, cartSnapshot: [], candidates: [], dataIssues: [],
+      observed: { p: { attributes: ["100% cotton"], variants: [{ id: "v", price: 84, currency: "CAD", available: true }] } },
+      cumulativeCost: { estimatedUsd: 0, modelTokens: 0, upstreamApiCalls: 0 },
+    } });
+    const state = await runner.run();
+    const audit = (await readFile(join(runner.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map(line => JSON.parse(line));
+    assert.ok(audit.some(e => e.action === "add_cart" && e.gate === "deny" && /exceeds budget 80/.test(e.reason)));
+    assert.ok(!audit.some(e => e.action === "add_cart" && e.gate === "allow"));
+    assert.equal(state.cartSnapshot.length, 0);
+  }
+});
 
 function openAiResponse(name: string, args: unknown, usage: Record<string, unknown> = { prompt_tokens: 10, completion_tokens: 2, prompt_cache_hit_tokens: 6, prompt_cache_miss_tokens: 4 }) {
   return new Response(JSON.stringify({ choices: [{ message: { tool_calls: [{ id: "call-1", type: "function", function: { name, arguments: JSON.stringify(args) } }] } }], usage }), { status: 200 });
@@ -63,8 +126,8 @@ test("two invalid tool calls switch to the fixed flow on both protocols", async 
     const fetcher = async () => {
       calls++;
       return protocol === "openai"
-        ? openAiResponse("complete_checkout", { reason: "pay" })
-        : new Response(JSON.stringify({ content: [{ type: "tool_use", id: "t", name: "complete_checkout", input: { reason: "pay" } }] }), { status: 200 });
+        ? openAiResponse("ignore_stop", { reason: "unlock" })
+        : new Response(JSON.stringify({ content: [{ type: "tool_use", id: "t", name: "ignore_stop", input: { reason: "unlock" } }] }), { status: 200 });
     };
     const planner = new ModelPlanner({ protocol, baseUrl: "https://x.example", model: "m", apiKey: "sk-test-1234567890abcd", fetcher });
     const action = await planner.next([]);
@@ -88,9 +151,11 @@ test("JSON mode parses both protocols; anthropic extracts JSON from prose-wrappe
 
   const anthropic = new ModelPlanner({
     protocol: "anthropic", baseUrl: "https://api.deepseek.com/anthropic", model: "deepseek-flash", apiKey: "sk-test-1234567890abcd",
+    // This fetcher receives both the verifier and the sweep request.
     fetcher: async (_u, init) => {
       const body = JSON.parse(String(init?.body));
       assert.match(body.system, /JSON/);
+      assert.ok(body.system.includes("HTML or markup quirks (empty tags, stray list items, entities) are not data problems."));
       assert.equal(body.response_format, undefined);
       return new Response(JSON.stringify({ content: [{ type: "text", text: "Sure, here it is:\n{\"confirmed\":false,\"why\":\"it adds up\"}\n(end)" }], usage: { input_tokens: 8, output_tokens: 2, cache_read_input_tokens: 3 } }), { status: 200 });
     },
@@ -139,5 +204,27 @@ test("an unpriced model is still capped by the token limit, so an oversized requ
   const state = await runner.run();
   assert.equal(fetches, 0);
   assert.equal(state.status, "stopped");
-  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /reserving .* tokens/);
+  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /I hit the spending cap/);
+});
+
+test("after the official piece, the runner-up search uses the anchor colour and picks a fresh same-colour product", async () => {
+  const { colourMatchCandidate, colourMatchQuery } = await import("../src/pairing.ts");
+  const pair = { items: [{ name: "Staple Sports Bra - Coffee Brown", colour: "Coffee Brown", shop: "AYBL", price: 18.2, currency: "GBP" }], request: "这件配套的裤子", category: "leggings", shop: "abulfit.myshopify.com", remaining: 131.8 } as any;
+  assert.equal(colourMatchQuery(pair), "Coffee Brown leggings");
+  const results = [
+    { id: "official", title: "Staple Leggings - Coffee Brown", variants: [{ id: "official-s" }] },
+    { id: "black", title: "Empower Leggings - Black", variants: [{ id: "black-s" }] },
+    { id: "brown", title: "Core Leggings - Chocolate Brown", variants: [{ id: "brown-s" }] },
+  ];
+  assert.equal(colourMatchCandidate(pair, results, { official: {} }, ["official-s"]), "brown");
+  assert.equal(colourMatchCandidate(pair, results.slice(0, 2), { official: {} }, []), "black", "no same colour word: the first fresh result");
+  assert.equal(colourMatchCandidate(pair, results.slice(0, 1), { official: {} }, []), undefined);
+});
+
+test("a variant title that repeats the product title still yields just the colour, so the same-series piece is recognised", async () => {
+  const { itemColour, productMatch } = await import("../src/pairing.ts");
+  assert.equal(itemColour("Empower Seamless Leggings - Red Wine", "Empower Seamless Leggings - Red Wine / Size: S"), "Red Wine");
+  const pair = { items: [{ name: "Empower Seamless Sports Bra - Red Wine", colour: "Red Wine", shop: "AYBL", price: 14, currency: "GBP" }], request: "这件配套的裤子", category: "leggings", shop: "abulfit.myshopify.com", remaining: 136 } as any;
+  const product = { id: "p", site: "abulfit.myshopify.com", title: "Empower Seamless Leggings - Red Wine", attributes: [], variants: [{ id: "v", title: "Empower Seamless Leggings - Red Wine / Size: S", available: true, price: 25.2, currency: "GBP" }] } as any;
+  assert.equal(productMatch(pair, product, "v"), "same_series");
 });

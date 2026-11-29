@@ -7,6 +7,8 @@
 import { candidateVerdict, hasTerm, type ObservedProduct } from "./gate.ts";
 import { requiredTermVerdict } from "./terms.ts";
 import { summariseReviews, type Review, type ReviewSummary } from "./reviews.ts";
+import { addBudget, budgetMoney } from "./add-budget.ts";
+import { pairingChoices, pairingExplanation, productMatch, type MatchKind, type PairingContext } from "./pairing.ts";
 
 export interface NotMetItem { preference: string; reason: string }
 
@@ -18,6 +20,8 @@ export interface CandidateOption {
   /** One sentence: how this option compares to the chosen one, from observed data only. */
   tradeoff: string;
   reviewSummary: ReviewSummary;
+  match?: MatchKind;
+  viewOnly?: boolean;
 }
 
 export interface RuledOutItem { productId: string; reason: string }
@@ -26,8 +30,7 @@ export interface RuledOutItem { productId: string; reason: string }
 export const STEP_UP_MAX_OVER = 0.10;
 
 /**
- * One "other way to choose" card. Always informational: the UI shows only a "View on store" link
- * and the Gate never adds an over-budget item to the cart.
+ * One "other way to choose" card. Budget consent is computed from the current cart.
  */
 export interface OtherWay {
   kind: "step_up" | "cheaper";
@@ -47,6 +50,10 @@ export interface OtherWay {
 }
 
 export interface Recommendation {
+  chosenProductId?: string;
+  chosenVariantId?: string;
+  match?: MatchKind;
+  pairingNotes?: string[];
   whyThisOne: string;
   notMet: NotMetItem[];
   reviewSummary?: ReviewSummary;
@@ -158,6 +165,9 @@ export interface RecommendationInput {
   reviews: Record<string, Review[]>;
   profile: { required: string[]; avoided: string[]; currency: string; perItemMax: number; heightCm?: number; usualSize?: string };
   demoData?: boolean;
+  holdBack?: boolean;
+  pairing?: PairingContext;
+  cart?: { total: number; max: number; shop: string; inCart: string[] };
 }
 
 /**
@@ -178,9 +188,16 @@ export function buildRecommendation(input: RecommendationInput): Recommendation 
 
   const options: CandidateOption[] = [];
   const ruledOut: RuledOutItem[] = [];
-  for (const [productId, product] of Object.entries(input.observed)) {
+  // These are alternatives to the top pick, not extra items in addition to it.
+  const alternativeMax = input.holdBack && input.cart
+    ? Math.min(input.profile.perItemMax, Math.max(0, Number((input.cart.max - input.cart.total +
+      (input.cart.inCart.includes(input.chosenVariantId) ? chosenPrice : 0)).toFixed(2))))
+    : input.profile.perItemMax;
+  // A product that only may be the other style (a tall model) is offered last, with the hint on the card.
+  const hinted = (product: ObservedProduct) => Number(Boolean(product.genderNote?.startsWith("May be")));
+  for (const [productId, product] of Object.entries(input.observed).sort(([, a], [, b]) => hinted(a) - hinted(b))) {
     if (productId === input.chosenProductId) continue;
-    const verdict = candidateVerdict(product, input.profile);
+    const verdict = candidateVerdict(product, { ...input.profile, perItemMax: alternativeMax });
     if (verdict.pass) {
       if (options.length >= 2) continue;
       options.push({
@@ -188,16 +205,77 @@ export function buildRecommendation(input: RecommendationInput): Recommendation 
         variantId: verdict.variant.id,
         price: verdict.variant.price,
         currency: verdict.variant.currency,
-        tradeoff: tradeoff(verdict.variant.price, chosenPrice, input.profile.currency),
+        tradeoff: tradeoff(verdict.variant.price, chosenPrice, input.profile.currency) + (product.genderNote ? ` ${product.genderNote}.` : ""),
         reviewSummary: summariseReviews(input.reviews[productId], person, { demoData: input.demoData }),
       });
-    } else {
+    } else if (!input.holdBack || !verdict.reason.includes("per-item budget")) {
       ruledOut.push({ productId, reason: verdict.reason });
     }
   }
 
-  const otherWays = otherWaysToChoose(input);
-  return { whyThisOne: why, notMet, reviewSummary, options, ruledOut, otherWays };
+  const otherWays = otherWaysToChoose(input, { holdBack: input.holdBack }).map(way => {
+    const note = input.observed[way.productId]?.genderNote;
+    if (note) way = { ...way, evidence: [...(way.evidence ?? []), `${note}.`] };
+    if (!input.cart) return way;
+    const budget = addBudget({ ...input.profile, cartMax: input.cart.max }, input.cart.total, way.price);
+    return { ...way, overBudget: budget.over > 0 };
+  }).filter(way => !input.holdBack || !way.overBudget)
+    .sort((a, b) => Number(Boolean(input.observed[a.productId]?.genderNote?.startsWith("May be"))) - Number(Boolean(input.observed[b.productId]?.genderNote?.startsWith("May be"))));
+  const selected = { chosenProductId: input.chosenProductId || undefined, chosenVariantId: input.chosenVariantId || undefined };
+  if (!input.pairing || !input.cart) {
+    if (!input.holdBack && input.cart && !otherWays.some(way => addBudget(
+      { ...input.profile, cartMax: input.cart!.max }, input.cart!.total, way.price).confirmable)) {
+      const { cart, profile } = input;
+      const budgetProfile = { ...profile, cartMax: cart.max };
+      const choice = Object.entries(input.observed).flatMap(([productId, product]) => {
+        if (productId === input.chosenProductId || (product.site && product.site !== cart.shop)) return [];
+        return product.variants.flatMap(variant => {
+          const budget = addBudget(budgetProfile, cart.total, variant.price);
+          if (!budget.confirmable || cart.inCart.includes(variant.id) ||
+            !candidateVerdict({ ...product, variants: [variant] }, { ...profile, perItemMax: budget.perItemMax }).pass) return [];
+          return [{ productId, product, variant, over: budget.over }];
+        });
+      }).sort((a, b) => a.over - b.over)[0];
+      if (choice && !options.some(p => p.productId === choice.productId && p.variantId === choice.variant.id)) {
+        const { productId, product, variant, over } = choice;
+        otherWays.push({ kind: "step_up", productId, title: product.title, productUrl: product.productUrl,
+          variantId: variant.id, price: variant.price, currency: variant.currency, overBudget: true,
+          delta: `${budgetMoney(variant.currency, over)} over your budget`, evidence: ["Stock and item price checked."] });
+      }
+    }
+    // One card per product: an item already shown above, or already in the cart, is not repeated under "Other ways".
+    const shown = new Set([input.chosenProductId, ...options.map((option) => option.productId)]);
+    const inCart = new Set(input.cart?.inCart ?? []);
+    const distinctWays = otherWays.filter((way) => !shown.has(way.productId) && !(input.observed[way.productId]?.variants ?? []).some((variant) => inCart.has(variant.id)));
+    return { ...selected, whyThisOne: why, notMet, reviewSummary, options, ruledOut, otherWays: distinctWays };
+  }
+
+  const pair = input.pairing;
+  const profile = { ...input.profile, cartMax: input.cart.max };
+  const choices = pairingChoices(pair, input.observed, profile, input.cart.inCart);
+  const official = choices.find(p => p.match === "same_series");
+  const match = chosen && productMatch(pair, chosen, input.chosenVariantId);
+  const pairingNotes: string[] = [];
+  if (match === "colour_match" && (!official || official.over))
+    pairingNotes.push(pairingExplanation(pair, official?.over));
+  const alternatives = choices.filter(p => p.productId !== input.chosenProductId && (!p.over ||
+    (!input.holdBack && addBudget(profile, profile.cartMax - pair.remaining, p.variant.price).confirmable)));
+  // A self-match is the first comparison card even if an over-budget official match is also shown.
+  if (chosen) alternatives.sort((a, b) => Number(a.match !== "colour_match") - Number(b.match !== "colour_match"));
+  const seen = new Set<string>();
+  const pairOptions = alternatives.flatMap(p => {
+    if (seen.has(p.productId) || seen.size >= 2) return [];
+    seen.add(p.productId);
+    const price = budgetMoney(p.variant.currency, p.variant.price);
+    const kind = p.match === "same_series" ? "Same series and colour" : "Matches the colour";
+    const separate = !p.sameShop ? `This is at another shop and needs a separate cart.` : "";
+    const comparisonOnly = Boolean(input.holdBack && addBudget(profile, input.cart!.total, p.variant.price).over);
+    if (separate && !pairingNotes.includes(separate)) pairingNotes.push(separate);
+    return [{ productId: p.productId, variantId: p.variant.id, match: p.match, price: p.variant.price, currency: p.variant.currency,
+      viewOnly: !p.sameShop || comparisonOnly, reviewSummary: summariseReviews(input.reviews[p.productId], person, { demoData: input.demoData }),
+      tradeoff: `${kind}, ${price}.${chosenVariant ? ` ${tradeoff(p.variant.price, chosenPrice, p.variant.currency)}` : ""}${separate ? " " + separate : comparisonOnly ? " Compare only; adding both would exceed your budget." : ""}` }];
+  });
+  return { ...selected, whyThisOne: why, notMet, reviewSummary, match, pairingNotes, options: pairOptions, ruledOut: ruledOut.filter(item => input.observed[item.productId]?.genderDenial), otherWays: [] };
 }
 
 /** Whole-word, case-insensitive check for a literal "100% <term>" (or "100 percent <term>") claim. */
@@ -259,6 +337,7 @@ interface Pick {
 
 /** The hard constraints an add_cart would face, minus the per-item budget (other-way cards may exceed it). */
 function eligiblePick(product: ObservedProduct, profile: RecommendationInput["profile"]): Pick | undefined {
+  if (product.genderDenial || product.injectionDenial) return undefined;
   for (const term of profile.required) {
     if (requiredTermVerdict(product.attributes, term).status !== "yes") return undefined;
   }

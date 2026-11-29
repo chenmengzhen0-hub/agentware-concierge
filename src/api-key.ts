@@ -85,13 +85,13 @@ export class ApiKeyStore {
     if (!config) return { hasKey: false, source: "none", model: "scripted" };
     return { hasKey: true, source: this.interface ? "interface" : "environment", last4: config.apiKey.slice(-4), protocol: config.protocol, baseUrl: config.baseUrl, model: config.model };
   }
-  async test(fetcher: Fetcher = fetch): Promise<{ result: "usable" | "rejected" | "network_error" }> {
+  async test(fetcher: Fetcher = fetch, signal?: AbortSignal): Promise<{ result: "usable" | "rejected" | "network_error" }> {
     const config = this.config();
     if (!config) return { result: "rejected" };
     try {
       const response = config.protocol === "anthropic"
-        ? await fetcher(`${config.baseUrl}/v1/messages`, { method: "POST", headers: { "x-api-key": config.apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" }, body: JSON.stringify({ model: config.model, max_tokens: 1, messages: [{ role: "user", content: "ping" }] }) })
-        : await fetcher(`${config.baseUrl}/models`, { method: "GET", headers: { authorization: `Bearer ${config.apiKey}` } });
+        ? await fetcher(`${config.baseUrl}/v1/messages`, { method: "POST", headers: { "x-api-key": config.apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" }, body: JSON.stringify({ model: config.model, max_tokens: 1, messages: [{ role: "user", content: "ping" }] }), signal })
+        : await fetcher(`${config.baseUrl}/models`, { method: "GET", headers: { authorization: `Bearer ${config.apiKey}` }, signal });
       if (response.ok) return { result: "usable" };
       if (response.status === 401 || response.status === 403) return { result: "rejected" };
       return { result: "network_error" };

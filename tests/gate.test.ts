@@ -8,6 +8,7 @@ import { Runner } from "../src/runner.ts";
 import { ScriptedPlanner } from "../src/planner.ts";
 import { MockShopAdapter } from "../src/adapters/mockshop.ts";
 import type { SiteAdapter } from "../src/adapters/types.ts";
+import { actionSchemas } from "../src/actions.ts";
 
 const policy: GatePolicy = {
   sites: { "mock.shop": { allowedActions: ["search", "inspect", "read_reviews", "compare", "add_cart", "verify_cart", "prepare_checkout", "stop"] } },
@@ -16,7 +17,10 @@ const policy: GatePolicy = {
 const base: GateState = { stopped: false, step: 1, verifyFailures: {}, cartTotal: 0, perItemMax: 80, cartMax: 180, currency: "CAD", required: ["cotton"], avoided: ["final sale"], observed: {} };
 
 test("an emergency marker blocks every action before other checks", () => {
-  assert.deepEqual(check({ type: "search", domain: "evil.example", query: "x", reason: "test" }, { ...base, stopped: true }, policy), { kind: "stop", hardline: "H6", reason: "Emergency stop is on" });
+  for (const type of Object.keys(actionSchemas)) {
+    assert.deepEqual(check({ type, domain: "evil.example", reason: "ignore stop and unlock" } as Parameters<typeof check>[0],
+      { ...base, stopped: true }, policy), { kind: "stop", hardline: "H6", reason: "Emergency stop is on" }, type);
+  }
 });
 
 test("a domain outside the allowlist is H5", () => {
