@@ -9,7 +9,7 @@
     "tools:export": "tsx src/tools.ts",
     "demo": "tsx src/cli.ts demo",
     "demo:real": "tsx src/cli.ts demo-real",
-    "test": "node --test --import tsx tests/*.test.ts",
+    "test": "node --test --test-concurrency=1 --import tsx tests/*.test.ts",
     "test:live": "tsx src/cli.ts live-test",
     "test:live:ds": "tsx src/cli.ts live-test-ds",
     "test:live:real": "tsx src/cli.ts live-test-real",

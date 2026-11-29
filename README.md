@@ -12,7 +12,7 @@ Requirements: Node.js 22 or newer, internet access to `mock.shop`.
 git clone https://github.com/chenmengzhen0-hub/agentware-concierge.git
 cd agentware-concierge
 npm install
-npm test          # offline unit tests, no network
+npm test          # offline unit tests, no network (runs serially; some tests start local servers)
 npm run demo      # one full order on mock.shop with the fixed planner
 ```
 
