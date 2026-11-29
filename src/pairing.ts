@@ -1,5 +1,5 @@
 import { addBudget, budgetMoney } from "./add-budget.ts";
-import { candidateVerdict, type ObservedProduct } from "./gate.ts";
+import { candidateVerdict, sizeOf, type ObservedProduct } from "./gate.ts";
 
 export type MatchKind = "same_series" | "colour_match";
 interface PairItem { name: string; colour?: string; shop: string; price: number; currency: string }
@@ -99,7 +99,7 @@ export function pairingChoices(pair: PairingContext, observed: Record<string, Ob
     if (categoryPattern && !categoryPattern.test(product.title ?? "")) return [];
     return product.variants.flatMap(variant => {
       if (inCart.includes(variant.id)) return [];
-      if (pair.shop !== "mock.shop" && !/(?:^|\/\s*|\bsize:\s*)(?:s|small)\s*(?:$|\/)/i.test(variant.title ?? "")) return [];
+      if (pair.shop !== "mock.shop" && sizeOf(variant.title) !== ((profile as { size?: string }).size ?? "S").toUpperCase()) return [];
       const match = productMatch(pair, product, variant.id);
       if (!match || !candidateVerdict({ ...product, variants: [variant] }, { ...profile, perItemMax: Infinity }).pass) return [];
       return [{ productId, product, variant, match, sameShop: (product.site ?? "mock.shop") === pair.shop,

@@ -138,3 +138,35 @@ test("two different listings sharing one product id are recorded and that id can
   const audit = (await readFile(join(runner.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map((l) => JSON.parse(l));
   assert.equal(audit.find((e) => e.action === "add_cart")?.gate, "deny");
 });
+
+// Sol's re-check 11-29: ambiguous ids lived only in memory, so a resumed run (Unlock, or a human add) forgot them.
+test("after an emergency stop and Unlock, an id two listings share is still refused", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-dup-id-resume-"));
+  const v = (price: number) => [{ id: "v1", title: "S", available: true, price, currency: "CAD" }];
+  const listings = [
+    { id: "p1", title: "Cotton Tee", description: "100% cotton", attributes: ["cotton"], variants: v(45) },
+    { id: "p1", title: "Polyester Tee", description: "100% polyester", attributes: ["polyester"], variants: v(20) },
+  ];
+  const adapter: any = {
+    id: "mockshop", channelLabel: "test", cartRef: () => ({}), restoreCart() {}, readCart: async () => [], verifyAndRepair: async () => ({ matches: true, attempts: 1, differences: [], lines: [] }), prepareCheckout: async () => ({ checkoutUrl: "https://mock.shop/checkout/x" }),
+    async execute(a: any) {
+      if (a.type === "search") return { summary: "found 2", data: listings, apiCalls: 1, estimatedUsd: 0 };
+      if (a.type === "inspect") return { summary: "inspected", data: listings[0], apiCalls: 1, estimatedUsd: 0 };
+      if (a.type === "verify_cart") return { summary: "Cart is empty and verified", data: { matches: true, lines: [] }, apiCalls: 1, estimatedUsd: 0 };
+      throw new Error("add must not reach the shop");
+    },
+  };
+  const profile = { required: [], avoided: [], currency: "CAD", perItemMax: 80, cartMax: 180 };
+  const first = [step({ type: "search", query: "tee" } as any), step({ type: "inspect", productId: "p1" } as any), step({ type: "stop", reason: "pause" } as any)];
+  let i = 0;
+  const stopped = await new Runner({ planner: { async next() { return first[i++] ?? null; } }, adapter, runsRoot: root, profile }).run();
+  assert.deepEqual(stopped.ambiguousIds, ["p1"], "saved with the checkpoint");
+  const second = [step({ type: "add_cart", productId: "p1", variantId: "v1", quantity: 1, unitPrice: 45, currency: "CAD" } as any), step({ type: "stop", reason: "done" } as any)];
+  let j = 0;
+  const resumed = new Runner({ planner: { async next() { return second[j++] ?? null; } }, adapter, runsRoot: root, profile, resumeFrom: stopped, resumeAfterUnlock: true });
+  await resumed.run();
+  const audit = (await readFile(join(resumed.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map((l) => JSON.parse(l));
+  const add = audit.find((e) => e.action === "add_cart");
+  assert.equal(add?.gate, "deny");
+  assert.match(add?.reason, /share this product id/);
+});

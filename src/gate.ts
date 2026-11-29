@@ -210,9 +210,8 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
     if (variant.currency !== state.currency) return { kind: "deny", reason: `Currency ${variant.currency} differs from budget currency ${state.currency}` };
     // Size is a hard line when the task (or real-shop mode, which only searches size S) sets one; a variant whose
     // size can't be read (one-size, accessories) is not blocked.
-    const variantSize = sizeOf(variant.title);
-    if (state.size && variantSize && variantSize !== state.size.toUpperCase())
-      return { kind: "deny", reason: `That variant is size ${variantSize}, and you asked for ${state.size.toUpperCase()}` };
+    const sizeIssue = state.size ? sizeProblem(variant.title, state.size) : undefined;
+    if (sizeIssue) return { kind: "deny", reason: sizeIssue };
     const requiredFail = state.required.map((term) => ({ term, verdict: requiredTermVerdict(product.attributes, term) })).find(({ verdict }) => verdict.status !== "yes");
     if (requiredFail) {
       const { term, verdict } = requiredFail;
@@ -236,14 +235,37 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
 const SIZE = /^(?:XXS|XS|S|M|L|XL|XXL|XXXL)$/;
 /** "S", "Size: S", "Accessory size: S (UK 2-5)", "Black / S" → "S"; undefined when no clothing size is given. */
 export function sizeOf(title: string | undefined): string | undefined {
+  const words = (title ?? "").toLowerCase();
   const named = title?.match(/\bsize\s*:\s*([A-Za-z]{1,4})\b/i)?.[1]?.toUpperCase();
   if (named && SIZE.test(named)) return named;
   const parts = (title ?? "").split(/\s*[/|]\s*|\s+-\s+/).map((part) => part.trim().toUpperCase());
-  return parts.find((part) => SIZE.test(part));
+  const code = parts.find((part) => SIZE.test(part));
+  if (code) return code;
+  // Spelled-out sizes ("Extra Large", "Small (UK 2-5)").
+  if (/\b(?:xx|2x)[- ]?large\b/.test(words)) return "XXL";
+  if (/\bextra[- ]large\b/.test(words)) return "XL";
+  if (/\bextra[- ]small\b/.test(words)) return "XS";
+  if (/\blarge\b/.test(words)) return "L";
+  if (/\bmedium\b/.test(words)) return "M";
+  if (/\bsmall\b/.test(words)) return "S";
+  return undefined;
 }
 
 /** A size the person stated in the task ("size M", "M码", "S 码"). */
 export function sizeInTask(task: string | undefined): string | undefined {
   const match = task?.match(/\bsize\s*(XXS|XS|S|M|L|XL|XXL)\b/i) ?? task?.match(/(?:^|[^A-Za-z])(XXS|XS|S|M|L|XL|XXL)\s*码/i);
   return match?.[1]?.toUpperCase();
+}
+
+/**
+ * With a target size set: a readable size must match; an explicit one-size passes; a clothing size the program
+ * can't read (UK 16, EU 40, "Size 10") is refused rather than guessed. A variant with no size at all passes.
+ */
+export function sizeProblem(title: string | undefined, target: string): string | undefined {
+  const want = target.toUpperCase();
+  if (/\bone[- ]?size\b|\bos\b/i.test(title ?? "")) return undefined;
+  const size = sizeOf(title);
+  if (size) return size === want ? undefined : `That variant is size ${size}, and you asked for ${want}`;
+  const unreadable = title?.match(/\b(?:size\s*\d{1,2}|(?:uk|eu|us|it|fr|au)\s*\d{1,2})\b/i)?.[0];
+  return unreadable ? `I couldn't read that variant's size ("${unreadable}"), so I didn't add it; you asked for ${want}` : undefined;
 }

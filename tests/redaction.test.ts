@@ -35,3 +35,10 @@ test("the exact key in use (any prefix) and checkout URLs in free text are maske
     assert.equal(text.includes("key=abc"), false, `${file} leaks a query value`);
   }
 });
+
+test("a key passed straight into ModelPlanner (never validated by the caller) is still masked", async () => {
+  const { redactSecrets } = await import("../src/audit.ts");
+  const raw = "rawENV_9876543210zyxwvutsrq";
+  new ModelPlanner({ protocol: "openai", baseUrl: "https://x.example", model: "m", apiKey: raw });
+  assert.equal(String(redactSecrets(`header was Bearer ${raw}`)).includes(raw), false);
+});

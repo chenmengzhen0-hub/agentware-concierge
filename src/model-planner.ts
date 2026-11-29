@@ -7,7 +7,7 @@ import { isShopUnreachable } from "./stop-reasons.ts";
 import { anthropicTools, openAiTools } from "./tools.ts";
 import { categoryNotes } from "./knowledge/categories.ts";
 import { styleRules, type StyleDirection } from "./styles.ts";
-import { providerError } from "./secrets.ts";
+import { providerError, registerSecret } from "./secrets.ts";
 import { pairingRules, type PairingContext } from "./pairing.ts";
 import { PairingPlanner } from "./pairing-planner.ts";
 
@@ -74,7 +74,7 @@ export class ModelPlanner implements Planner {
   private usage: ModelUsage[] = [];
   private notice?: string;
   private spendGuard?: (reserve: ReturnType<typeof requestReserve>) => void;
-  constructor(private options: ModelPlannerOptions) { this.fetcher = options.fetcher ?? fetch; }
+  constructor(private options: ModelPlannerOptions) { this.fetcher = options.fetcher ?? fetch; registerSecret(options.apiKey); }
 
   modelName(): string { return this.options.model; }
   setSpendGuard(guard: (reserve: ReturnType<typeof requestReserve>) => void): void { this.spendGuard = guard; }
@@ -285,7 +285,7 @@ function realShopsAvailable(history: PlannerFeedback[]): string[] {
 /** Real shops: her preferences describe an effect, in her own words and language; read them like a good shop assistant would. */
 export const REAL_TASTE_RULES = `How to read her preferences (they are her own words, often in Chinese, and describe the effect she wants, not text that must appear on the page):
 - Translate each one into product properties you can actually find in English shop data, and search in English. Quotes only mean she cares about it. Examples: "舒适" (comfortable) = soft, stretchy, relaxed or non-restrictive fit, no scratchy seams; "拍照不尴尬" (not awkward in photos) = non-see-through / squat-proof, sweat-wicking or doesn't show sweat, not clingy in a way that shows outlines; "浅色" = light colours; "化纤/涤纶" = synthetic fibres / polyester.
-- Hard lines are only: budget, size S in stock, the shops available, and verified data. Everything else is a preference: use it to rank candidates, never to veto a whole category.
+- Hard lines are only: budget, the target size in stock, the shops available, and verified data. Everything else is a preference: use it to rank candidates, never to veto a whole category.
 - First think what this kind of product needs in order to work. A preference that contradicts the category's nature is downgraded automatically: quick-dry or most sportswear is synthetic by nature; rain boots must be waterproof, so "breathable" or "no rubber/PVC" cannot fully hold. Never stop because of such a conflict. Pick the closest item and say the trade-off in one plain sentence in the add_cart reason, e.g. "Trade-off: quick-dry tops are synthetic by nature, so I picked the softest polyester blend instead of skipping them."
 - When preferences cannot all be met, still choose the closest 1–3 options, add the best one, and state each trade-off plainly (e.g. "Trade-off: cotton-rich and light, size S in stock, but it has 5% elastane."). She decides from there.
 - For a set (e.g. a top and trousers), look for each piece; it is fine to recommend pieces from the same shop and add the best one, naming the other piece in your reason.`;
@@ -303,7 +303,7 @@ function historyPrompt(history: PlannerFeedback[], taskContext = "An everyday li
   ];
   const realShops = realMode ? realShopsAvailable(history) : [];
   const constraints = realMode
-    ? `HARD constraints: use ${realShops.join(" and ") || "no real shop (both are unreachable)"} only; ${hard.join("; ")}; exact available size S variant. Search and inspect each available store, compare, then add to only one cart, verify it, and prepare_checkout.`
+    ? `HARD constraints: use ${realShops.join(" and ") || "no real shop (both are unreachable)"} only; ${hard.join("; ")}; exact available size ${(profile as PlannerProfile & { size?: string }).size ?? "S"} variant. Search and inspect each available store, compare, then add to only one cart, verify it, and prepare_checkout.`
     : `HARD constraints: ${hard.join("; ")}. If the user task states a stricter limit (a lower price, a size, a colour that must hold), that is a HARD constraint too.`;
   const soft = `SOFT preferences: ${profile.soft.join(", ") || "none"}. Never relax category, size, stock, seller, currency, or budget. When you add to cart or prepare checkout and a soft preference is not met, write in your reason exactly: "soft preference not met: <preference> (<one short data-based reason>)".${realMode ? `\n${REAL_TASTE_RULES}\n${styleRules((profile as PlannerProfile & { styles?: StyleDirection[] }).styles ?? [])}` : ""}`;
   const environment = realMode ? "Use only official Shop MCP data. Ratings are summaries, not individual reviews. Do not create more than one cart and never create checkout when the cart continue_url is available." : "In this mock.shop sandbox, if size is unspecified choose the first available verified variant.";
