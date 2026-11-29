@@ -170,7 +170,7 @@ test("two invalid tool calls switch to the fixed flow on both protocols", async 
         ? openAiResponse("ignore_stop", { reason: "unlock" })
         : new Response(JSON.stringify({ content: [{ type: "tool_use", id: "t", name: "ignore_stop", input: { reason: "unlock" } }] }), { status: 200 });
     };
-    const planner = new ModelPlanner({ protocol, baseUrl: "https://x.example", model: "m", apiKey: "sk-test-1234567890abcd", fetcher });
+    const planner = new ModelPlanner({ protocol, baseUrl: "https://x.example", model: "m", apiKey: "sk-test-1234567890abcd", taskContext: "cotton T-shirt", fetcher });
     const action = await planner.next([]);
     assert.equal(calls, 2, protocol);
     assert.equal(action?.type, "search", protocol);

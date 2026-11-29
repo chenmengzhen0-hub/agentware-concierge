@@ -171,7 +171,7 @@ export class Runner {
       const pairing = this.options.pairing && !this.options.allowVerifiedEmpty ? this.options.pairing : undefined;
       const pairingShop = pairing && (this.options.adapter.shops?.find(shop => shop.domain === pairing.shop) ??
         (pairing.shop === MOCK_SHOP.domain ? MOCK_SHOP : undefined)) as ShopKnowledge | undefined;
-      if (!forced && pairing && this.options.followUpFrom && this.pairingCartReady && (!pairingShop?.catalog || pairingShop.catalog[pairing.category])) {
+      if (!forced && pairing && this.options.followUpFrom && this.pairingCartReady && (!pairingShop?.catalog || Object.hasOwn(pairingShop.catalog, pairing.category))) {
         forced = { type: "search", domain: pairing.shop, site: shopLabel(pairing.shop) as Action["site"], query: officialQuery(pairing),
           reason: pairing.shop === "mock.shop" ? "Look for a matching piece in the Demo shop." : "Look for the same series first." };
       }
@@ -259,7 +259,9 @@ export class Runner {
         }
         if (gate.kind === "stop") { const reason = gate.reason === "Emergency stop is on" ? stopReason("emergency", { cart: describeEmergencyCart(this.state.cartSnapshot) }) : humanizeGateStop(gate.reason); console.log(`${this.state.step} | ${action.type} | ${gate.kind} | ${reason} | cumulative $${this.cost.snapshot().estimatedUsd.toFixed(6)}`); await this.record(action, gate.kind, reason, "Not executed", 0, 0, modelTokens, modelUsd); await this.halt(reason, gate.hardline); break; }
         if ((action.type === "stop" || (action.type === "prepare_checkout" && !pairing)) && this.isEmptyFollowUp() && gate.kind === "allow") {
-          const reason = this.noResultReason();
+          const reason = this.options.mode === "mock" && action.type === "stop"
+            ? `${action.reason} Your cart is unchanged: ${describeCart(this.options.previousCart ?? this.state.previousCart)}.`
+            : this.noResultReason();
           await this.record(action, "deny", reason, "Not executed", 0, 0, modelTokens, modelUsd);
           await this.halt(reason);
           break;

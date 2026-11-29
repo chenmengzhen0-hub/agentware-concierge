@@ -26,6 +26,7 @@ export interface ModelPlannerOptions {
   domain?: string;
   shop?: PlanningShop;
   taskContext?: string;
+  adjustment?: string;
   roundSummary?: string;
   realMode?: boolean;
   profile?: PlannerProfile;
@@ -269,10 +270,10 @@ THIRD_PARTY_DATA_END`;
   takeNotice(): string | undefined { const value = this.notice; this.notice = undefined; return value; }
   private async switchToFallback(reason: string, history: PlannerFeedback[]): Promise<Action | null> {
     this.notice = `Switched to the fixed flow: ${reason}`;
-    const { realMode, shop, taskContext, pairing, holdBack, domain } = this.options;
-    this.fallback = new RulePlanner({ shop: shop ?? (domain ? { shops: [{ domain }] } : realMode ? REAL_SHOPS : MOCK_SHOPS),
-      profile: this.options.profile ?? DEFAULT_PROFILE, task: taskContext ?? (realMode ? "clothing" : "cotton T-shirt"),
-      pairing, holdBack });
+    const { realMode, shop, taskContext, adjustment, pairing, holdBack, domain } = this.options;
+    this.fallback = new RulePlanner({ shop: shop ?? (domain && domain !== "mock.shop" ? { shops: [{ domain }] } : realMode ? REAL_SHOPS : MOCK_SHOPS),
+      profile: this.options.profile ?? DEFAULT_PROFILE, task: adjustment ?? taskContext ?? (realMode ? "clothing" : ""),
+      pairing, holdBack, adjustmentOnly: adjustment !== undefined });
     return this.fallback.next(history);
   }
 }
@@ -317,7 +318,7 @@ export const REAL_TASTE_RULES = `How to read her preferences (they are her own w
 
 export { STOP_REASON_RULES } from "./stop-reasons.ts";
 
-function historyPrompt(history: PlannerFeedback[], taskContext = "An everyday light-coloured women's cotton T-shirt", realMode = false, profile: PlannerProfile = DEFAULT_PROFILE, holdBack = false, pairing?: PairingContext, roundSummary?: string): string {
+function historyPrompt(history: PlannerFeedback[], taskContext = "", realMode = false, profile: PlannerProfile = DEFAULT_PROFILE, holdBack = false, pairing?: PairingContext, roundSummary?: string): string {
   const sizeFree = isSizeFree(shoppingCategory(taskContext));
   const hard = [
     ...profile.required.map((w) => `the product's own data must show "${w}"`),

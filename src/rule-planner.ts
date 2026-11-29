@@ -2,14 +2,14 @@ import type { Action } from "./actions.ts";
 import type { PlanningShop, Product, ShopKnowledge } from "./adapters/types.ts";
 import { productKey, type ObservedProduct } from "./gate.ts";
 import { isSizeFree, shoppingCategory, usesNumericSizes } from "./knowledge/categories.ts";
-import { officialQuery, pairingChoices, seriesName, type PairingContext } from "./pairing.ts";
+import { isPairingRequest, officialQuery, pairingChoices, pairingTarget, seriesName, type PairingContext } from "./pairing.ts";
 import { addBudget } from "./add-budget.ts";
 import type { Planner, PlannerFeedback } from "./planner.ts";
 import { taskProfile } from "./preferences.ts";
 import { isStyleDenial } from "./product-gender.ts";
 import { candidateRanking } from "./recommendation.ts";
 import type { Profile } from "./runner.ts";
-import { assortmentStop, isShopUnreachable, selectionStop } from "./stop-reasons.ts";
+import { assortmentStop, isShopUnreachable, selectionStop, unknownDemoItemStop } from "./stop-reasons.ts";
 import type { StyleDirection } from "./styles.ts";
 
 interface RuleOptions {
@@ -40,6 +40,13 @@ export class RulePlanner implements Planner {
     const handoff = (s: ShopKnowledge): Action => ({ ...at(s), type: "prepare_checkout", reason: "Hand the checked, unpaid cart back to you." });
     const verify = (s: ShopKnowledge, reason: string, productId?: string): Action => ({ ...at(s), type: "verify_cart", reason, productId });
     const lastShop = shop.shops.find(s => s.domain === last?.action.domain) ?? anchor;
+    const catalog = anchor.catalog;
+    const target = catalog && isPairingRequest(task) ? pairingTarget(task) : task;
+    const category = pairing ? pairing.category || undefined : shoppingCategory(target);
+    if (!category && catalog)
+      return stop(anchor, unknownDemoItemStop(anchor.label ?? anchor.domain, target, Object.keys(catalog)));
+    if (pairing && category && catalog && !Object.hasOwn(catalog, category))
+      return stop(anchor, unknownDemoItemStop(anchor.label ?? anchor.domain, category, Object.keys(catalog)));
     if (last?.action.type === "verify_cart") {
       if (last.gate !== "allow") return stop(lastShop, last.reason);
       const resuming = last.action.reason.startsWith("After unlocking");
@@ -50,8 +57,6 @@ export class RulePlanner implements Planner {
     if (last && last.gate !== "allow" && !isShopUnreachable(last.reason) &&
         !["add_cart", "search", "inspect", "read_reviews"].includes(last.action.type)) return stop(lastShop, last.reason);
 
-    const category = pairing?.category ?? shoppingCategory(task);
-    const catalog = anchor.catalog;
     if (usesNumericSizes(category) && profile.size && !/^\d+(?:\.\d+)?$/.test(profile.size))
       return stop(anchor, "Shoes use numeric sizes; tell me your shoe size (for example, size 7).");
     const available = shop.shops.filter(s => !history.some(e => e.action.domain === s.domain && e.gate !== "allow" && isShopUnreachable(e.reason)));

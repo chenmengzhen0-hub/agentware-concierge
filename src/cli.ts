@@ -9,7 +9,7 @@ import { presetFor } from "./providers.ts";
 import { Runner, type RunState } from "./runner.ts";
 import { configuredRunsRoot, humanUnlock, setStop, STOP_LOCKED } from "./stop.ts";
 import { ShopMcpRouter } from "./adapters/shopmcp.ts";
-import { ALEX_RULE_INPUT, ALEX_TASK, mockProfile, REAL_STORE_PROFILE } from "./profiles.ts";
+import { ALEX_RULE_INPUT, ALEX_TASK, DEMO_TASK_PROFILE, mockProfile, REAL_STORE_PROFILE } from "./profiles.ts";
 
 const command = process.argv[2] ?? "demo";
 const runsRoot = configuredRunsRoot();
@@ -43,12 +43,17 @@ if (command === "stop") {
   }
   const real = resumeFrom?.mode ? resumeFrom.mode === "real" : command === "demo-real" || command === "live-test-real";
   const adapter = real ? new ShopMcpRouter() : new MockShopAdapter();
-  const profile = resumeFrom?.profile ?? (real ? { ...REAL_STORE_PROFILE, size: "S" } : mockProfile());
-  const task = resumeFrom?.taskContext || (real ? "clothing" : ALEX_TASK);
+  const taskContext = resumeFrom ? resumeFrom.taskContext ?? "" : real ? "clothing" : ALEX_TASK;
+  const pairing = resumeFrom?.pairing;
+  const adjustment = resumeFrom?.followUp && !pairing ? resumeFrom.adjustment : undefined;
+  const task = adjustment ?? taskContext;
+  const profile = resumeFrom?.profile ?? (real ? { ...REAL_STORE_PROFILE, size: "S" } : taskContext === ALEX_TASK ? mockProfile() : DEMO_TASK_PROFILE);
   const planner = command === "live-test-ds"
     ? liveModelPlanner()
-    : new RulePlanner({ shop: adapter, profile, task, ...(!real && task === ALEX_TASK ? ALEX_RULE_INPUT : {}) });
-  const runner = new Runner({ planner, adapter, runsRoot, runDir, slowMs, resumeAfterUnlock, resumeFrom, mode: real ? "real" : "mock", profile, taskContext: task });
+    : new RulePlanner({ shop: adapter, profile, task, pairing, adjustmentOnly: adjustment !== undefined,
+      ...(!real && !pairing && adjustment === undefined && taskContext === ALEX_TASK ? ALEX_RULE_INPUT : {}) });
+  const runner = new Runner({ planner, adapter, runsRoot, runDir, slowMs, resumeAfterUnlock, resumeFrom, mode: real ? "real" : "mock",
+    profile, taskContext, pairing, adjustment, followUp: resumeFrom?.followUp, previousCart: resumeFrom?.previousCart });
   const state = await runner.run();
   console.log(`Run directory: ${runner.runDir}`);
   console.log(`Final status: ${state.status}`);
