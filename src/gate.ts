@@ -1,5 +1,6 @@
 import type { Action } from "./actions.ts";
 import { requiredTermVerdict } from "./terms.ts";
+import { isDifferentAccessoryCategory } from "./knowledge/categories.ts";
 
 /** handoffHosts: hosts (or parent domains) a checkout handoff link from this site may point to. */
 export interface GatePolicy { sites: Record<string, { allowedActions: string[]; handoffHosts?: string[] }>; maxSteps: number }
@@ -113,7 +114,7 @@ export function excerptsOf(value: unknown): string[] {
   return out;
 }
 
-export interface GateState { /** Hard size line: from the task, or "S" in real-shop mode. */ size?: string; /** Product ids that two different listings share: never added. */ ambiguousIds?: string[]; stopped: boolean; step: number; verifyFailures: Record<string, number>; cartTotal: number; perItemMax: number; cartMax: number; currency: string; required: string[]; avoided: string[]; observed: Record<string, ObservedProduct>; inCart?: string[]; cartUnverified?: boolean; suggestions?: string[]; observedText?: string[]; /** Observed text per productKey(domain, productId). */ observedTextBy?: Record<string, string[]>; dataIssues?: DataIssueRecord[]; /** Real shops that failed this run, mapped to the human sentence to show when they are tried again. */ unavailable?: Record<string, string> }
+export interface GateState { /** Hard size line: from the task, or "S" in real-shop mode. */ size?: string; accessoryCategory?: string; /** Product ids that two different listings share: never added. */ ambiguousIds?: string[]; stopped: boolean; step: number; verifyFailures: Record<string, number>; cartTotal: number; perItemMax: number; cartMax: number; currency: string; required: string[]; avoided: string[]; observed: Record<string, ObservedProduct>; inCart?: string[]; cartUnverified?: boolean; suggestions?: string[]; observedText?: string[]; /** Observed text per productKey(domain, productId). */ observedTextBy?: Record<string, string[]>; dataIssues?: DataIssueRecord[]; /** Real shops that failed this run, mapped to the human sentence to show when they are tried again. */ unavailable?: Record<string, string> }
 export type GateResult = { kind: "allow" } | { kind: "deny"; reason: string } | { kind: "stop"; hardline: string; reason: string };
 
 export function check(action: Action, state: GateState, policy: GatePolicy): GateResult {
@@ -208,6 +209,8 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
       return { kind: "deny", reason: `Price does not match the verified result: verified as ${variant.currency} ${variant.price}` };
     }
     if (variant.currency !== state.currency) return { kind: "deny", reason: `Currency ${variant.currency} differs from budget currency ${state.currency}` };
+    if (isDifferentAccessoryCategory(state.accessoryCategory, product.title))
+      return { kind: "deny", reason: "The item is not in the requested category" };
     // Size is a hard line when the task (or real-shop mode, which only searches size S) sets one; a variant whose
     // size can't be read (one-size, accessories) is not blocked.
     const sizeIssue = state.size ? sizeProblem(variant.title, state.size) : undefined;

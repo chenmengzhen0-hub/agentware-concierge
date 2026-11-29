@@ -8,7 +8,7 @@ export const STYLE_DIRECTIONS: StyleDirection[] = ["low-key", "show-shape", "eco
 
 const WORDS: Record<StyleDirection, RegExp> = {
   "low-key": /低调|拍照不尴尬|不尴尬|不透|遮|显瘦|modest|low[- ]key|photo[- ]safe|not see[- ]through/i,
-  "show-shape": /显身材|提臀|翘臀|聚拢|显胸|修身|贴身|show (?:my|off my)? ?(?:shape|figure|curves)|flattering|booty|push[- ]?up|bodycon/i,
+  "show-shape": /显身材|提臀|翘臀|聚拢|显胸|修身|贴身|show[- ]shape|show (?:off )?(?:(?:my|your|the) )?(?:shape|figure|curves)|\b(?:flattering|fitted|booty|push[- ]?up|bodycon)\b/i,
   eco: /环保|可持续|有机|回收|eco\b|eco-|sustainab|recycled|organic/i,
 };
 
@@ -17,13 +17,46 @@ export function stylesInText(text: string): StyleDirection[] {
   return STYLE_DIRECTIONS.filter((style) => WORDS[style].test(text));
 }
 
+const NEGATION = /(?:不需要|不要|别|不用|不想(?:要)?|\b(?:no(?:\s+need(?:\s+to|\s+for)?)?|not|don['’]t\s+(?:need|want)(?:\s+to)?|without)\b)\s*(?:(?:be|being|look|looking|any|a|an|the|really|very)\s+)*(?:太\s*)?$/i;
+
+function mentions(text: string, pattern: RegExp) {
+  return [...text.matchAll(new RegExp(pattern.source, "gi"))].map(hit => ({
+    negated: NEGATION.test(text.slice(0, hit.index)),
+  }));
+}
+
+export function negatedPreference(task: string, term: string): boolean {
+  if (COMFORT.test(term) && mentions(task, COMFORT).some(hit => hit.negated)) return true;
+  const literal = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+  return Boolean(literal) && mentions(task, new RegExp(`${/^\w/.test(term) ? "\\b" : ""}${literal}${/\w$/.test(term) ? "\\b" : ""}`)).some(hit => hit.negated);
+}
+
+export function disabledStyles(task: string): StyleDirection[] {
+  return STYLE_DIRECTIONS.filter(style => mentions(task, WORDS[style]).some(hit => hit.negated));
+}
+
 /** Saved chips plus the task's words; when the task names one side of the low-key/show-shape pair, it wins. */
 export function resolveStyles(saved: readonly string[] | undefined, task = ""): StyleDirection[] {
-  const fromTask = stylesInText(task);
-  let styles = normalizeStyles([...(saved ?? []), ...fromTask]);
+  const disabled = disabledStyles(task);
+  const fromTask = stylesInText(task).filter(style => !disabled.includes(style));
+  let styles = normalizeStyles([...(saved ?? []).filter(style => !disabled.includes(style as StyleDirection)), ...fromTask]);
   const taskSide = fromTask.find((style) => style !== "eco");
   if (taskSide) styles = styles.filter((style) => style === "eco" || style === taskSide);
   return styles;
+}
+
+const COMFORT = /舒适|舒舒服服|舒服|舒坦|\b(?:comfortable|comfort|comfy|soft[- ]touch|soft feel)\b/i;
+export function isDescriptiveTaste(term: string): boolean {
+  return stylesInText(term).length > 0 || COMFORT.test(term) ||
+    /好看|百搭|时髦|好拍|高级感|休闲|优雅|透气|\b(?:breathable|stylish|elegant|casual|cute|versatile|lightweight|cozy|cosy|small logo|minimal logo)\b/i.test(term);
+}
+
+export function descriptiveTasteScore(terms: readonly string[], texts: readonly string[]): number {
+  const evidence = texts.join(" ").toLowerCase();
+  return new Set(terms.map(term => term.replace(/^wants:\s*/i, "").toLowerCase()).filter(term =>
+    !/^would rather avoid:/i.test(term) && isDescriptiveTaste(term) && !stylesInText(term).length &&
+    (COMFORT.test(term) ? /舒适|舒服|\b(?:comfortable|comfort|comfy|soft|brushed|cushioned|relaxed fit|flat seams)\b/i.test(evidence)
+      : evidence.includes(term)))).size;
 }
 
 /** Valid, de-duplicated, and never both low-key and show-shape (the later one wins). */
@@ -53,8 +86,8 @@ export function styleRules(styles: readonly StyleDirection[]): string {
 export function styleScore(styles: readonly StyleDirection[], texts: readonly string[]): number {
   const text = texts.join(" ");
   return styles.filter(style => style === "eco" ? ecoEvidence(texts).length > 0 :
-    style === "low-key" ? /\b(?:squat[- ]proof|opaque|non[- ]see[- ]through|no front seam|full coverage|heavyweight|lined)\b/i.test(text) :
-    /\b(?:scrunch|sculpt|contour|push[- ]up|plunge|fitted|ribbed|bodycon)\b/i.test(text)).length;
+    style === "low-key" ? /低调|拍照不尴尬|\b(?:squat[- ]proof|opaque|non[- ]see[- ]through|no front seam|full coverage|heavyweight|lined)\b/i.test(text) :
+    /显身材|提臀|聚拢|修身|\b(?:scrunch|sculpt|contour|push[- ]up|plunge|fitted|ribbed|bodycon)\b/i.test(text)).length;
 }
 
 const ECO_CLAIM = /recycled (?:polyester|nylon|polyamide|fibres?|fabric)|organic cotton|tencel|lyocell|\bgots\b|oeko-?tex|bluesign|\bgrs\b|global recycled standard/gi;

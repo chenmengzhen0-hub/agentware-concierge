@@ -1,7 +1,7 @@
 import type { Action } from "./actions.ts";
 import type { PlanningShop, Product, ShopKnowledge } from "./adapters/types.ts";
 import { productKey, type ObservedProduct } from "./gate.ts";
-import { shoppingCategory, usesNumericSizes } from "./knowledge/categories.ts";
+import { isSizeFree, shoppingCategory, usesNumericSizes } from "./knowledge/categories.ts";
 import { officialQuery, pairingChoices, seriesName, type PairingContext } from "./pairing.ts";
 import { addBudget } from "./add-budget.ts";
 import type { Planner, PlannerFeedback } from "./planner.ts";
@@ -56,7 +56,7 @@ export class RulePlanner implements Planner {
       return stop(anchor, "Shoes use numeric sizes; tell me your shoe size (for example, size 7).");
     const available = shop.shops.filter(s => !history.some(e => e.action.domain === s.domain && e.gate !== "allow" && isShopUnreachable(e.reason)));
     if (category && catalog && !catalog[category] && available.every(s => s.catalog && !s.catalog[category]))
-      return stop(anchor, assortmentStop(anchor.label ?? anchor.domain, category, Object.keys(catalog)));
+      return stop(anchor, assortmentStop(available.map(s => s.label ?? s.domain).join(" and "), category, Object.keys(catalog)));
 
     const firstQuery = pairing ? officialQuery(pairing, anchor) : undefined;
     const colour = pairing?.items[0]?.colour;
@@ -67,7 +67,7 @@ export class RulePlanner implements Planner {
           ...available.filter(s => s !== anchor).map(s => ({ s, query: s.catalog?.[pairing.category]?.query ?? pairing.category })),
         ]
       : available.filter(s => !category || !s.catalog || s.catalog[category])
-        .map(s => ({ s, query: query ?? (category && s.catalog?.[category]?.query) ?? (task || "clothing") }));
+        .map(s => ({ s, query: query ?? (category && s.catalog?.[category]?.query) ?? (isSizeFree(category) ? category! : task || "clothing") }));
     if (adjustmentOnly && last) return handoff(lastShop);
     const ranking = candidateRanking(task, profile, catalogOrder);
     const inspected = history.flatMap(e => e.gate === "allow" && e.action.type === "inspect" && e.result?.data && !isStyleDenial(e.reason)

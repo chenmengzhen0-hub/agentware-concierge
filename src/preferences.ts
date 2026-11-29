@@ -1,17 +1,32 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Profile } from "./runner.ts";
-import { normalizeStyles, resolveStyles, type StyleDirection } from "./styles.ts";
+import { disabledStyles, isDescriptiveTaste, negatedPreference, normalizeStyles, resolveStyles, stylesInText, type StyleDirection } from "./styles.ts";
 import { hasTerm, sizeInTask } from "./gate.ts";
 import { inferGender } from "./product-gender.ts";
-import { shoppingCategory, usesNumericSizes } from "./knowledge/categories.ts";
+import { isSizeFree, shoppingCategory, usesNumericSizes } from "./knowledge/categories.ts";
 
-export function taskProfile<T extends Profile & { styles?: StyleDirection[] }>(task: string, base: T): T {
+export function taskProfile<T extends Profile>(task: string, base: T): T & { soft: string[]; styles: StyleDirection[] } {
   const limit = Number(task.match(/(?:\b(?:under|up to|at most|max(?:imum)?|budget(?: of)?|no more than|within)\s*(?:[:：]\s*)?|(?:预算|不超过|最多)\s*[:：]?\s*)(?:(?:CAD|GBP)\s*|CA(?=\$))?[£$]?\s*(\d+(?:\.\d{1,2})?)(?![\d.])/i)?.[1]);
-  const numericShoeSize = usesNumericSizes(shoppingCategory(task))
+  const category = shoppingCategory(task);
+  const numericShoeSize = usesNumericSizes(category)
     ? task.match(/\bsize\s*(\d+(?:\.\d+)?)\b|(?:^|[^\d.])(\d+(?:\.\d+)?)\s*码/i)
     : undefined;
-  return { ...base, styles: resolveStyles(base.styles, task), size: numericShoeSize?.[1] ?? numericShoeSize?.[2] ?? sizeInTask(task) ?? base.size, ...inferGender(task, [...base.required, ...(base.about ?? [])]),
+  const disabled = disabledStyles(task);
+  const material = (term: string) => taskTerms(term).liked.some(isMaterial);
+  const active = (entry: string) => {
+    const term = entry.replace(/^wants:\s*/i, "");
+    return !negatedPreference(task, term) && (material(term) || !stylesInText(term).some(style => disabled.includes(style)));
+  };
+  // Preserve factual/material requirements and their existing evidence semantics.
+  const required = base.required.filter(active);
+  const descriptive = (term: string) => isDescriptiveTaste(term) && !material(term);
+  const soft = [...new Set([...(base.soft ?? []).filter(active), ...required.filter(descriptive).map(term => `wants: ${term}`)])];
+  const styles = resolveStyles([...(base.styles ?? []), ...soft.flatMap(term => /^would rather avoid:/i.test(term) ? [] : stylesInText(term))], task);
+  return { ...base, required: required.filter(term => !descriptive(term)), soft, styles,
+    avoided: [...new Set([...base.avoided, ...taskTerms(task).avoided.filter(isMaterial)])],
+    size: isSizeFree(category) ? undefined : numericShoeSize?.[1] ?? numericShoeSize?.[2] ?? sizeInTask(task) ?? base.size,
+    ...inferGender(task, [...base.required, ...(base.about ?? [])]),
     perItemMax: Number.isFinite(limit) ? Math.min(base.perItemMax, limit) : base.perItemMax };
 }
 
@@ -34,11 +49,11 @@ function preferenceText(text: string): string {
 export function taskTerms(task: string) {
   const text = preferenceText(task);
   const termPattern = [...shoppingTerms, "synthetics?"].join("|");
-  const avoidList = new RegExp(`(?:\\b(?:no|not|avoid|without|except|don['’]t (?:want|like))\\b|不要|不想要|不喜欢|避开|拒绝)\\s*(?:any\\s+)?((?:${termPattern})\\b(?:\\s*(?:,|，|、|\\band\\b|\\bor\\b|和|或)\\s*(?:${termPattern})\\b)*)`, "gi");
+  const avoidList = new RegExp(`(?:\\b(?:no|not|avoid|without|except|don['’]t (?:want|like))\\b|不要|别|不想(?:要)?|不喜欢|避开|拒绝)\\s*(?:any\\s+)?((?:${termPattern})\\b(?:\\s*(?:,|，|、|\\band\\b|\\bor\\b|和|或)\\s*(?:${termPattern})\\b)*)`, "gi");
   const avoidedText = [...text.matchAll(avoidList)].map(match => match[1]).join(" ");
   const avoided = shoppingTerms.filter(term => hasTerm(avoidedText, term));
   if (/\bsynthetics?\b/.test(avoidedText)) avoided.push("polyester", "nylon", "elastane", "acrylic");
-  const liked = shoppingTerms.filter(term => hasTerm(text, term) && !avoided.includes(term));
+  const liked = shoppingTerms.filter(term => hasTerm(text, term) && !avoided.includes(term) && !negatedPreference(text, term));
   return { liked, avoided };
 }
 

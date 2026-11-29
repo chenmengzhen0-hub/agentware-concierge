@@ -1,3 +1,5 @@
+import { isDifferentAccessoryCategory, isSizeFree } from "./knowledge/categories.ts";
+
 export type StopKind = "emergency" | "spend_cap" | "shop_page" | "cart_mismatch" | "model_error" | "shop_unreachable";
 
 export function stopReason(kind: StopKind, detail: { cart?: string; capUsd?: number; page?: string; shop?: string; error?: string } = {}): string {
@@ -38,27 +40,38 @@ export function humanizeGateStop(reason: string): string {
 }
 
 /** Real shops: the stop reason is what she reads; keep the engineering in the audit log. */
-export const STOP_REASON_RULES = `The stop reason is shown to her as-is, so write it for her: two or three short plain-English sentences — which shops you looked at (TALA, AYBL), the real reason nothing fit in words she understands, and one way she could loosen it. Never mention the Gate, product or variant ids, search terms, tool names, "data problems", or apologies about your own process.
+export const STOP_REASON_RULES = `The stop reason is shown to her as-is. In short plain English, name the shops you actually checked and give the real reason nothing fit. For size-free categories (hats, bags, sunglasses), do not mention size or claim a size was searched. Never suggest a different category. If neither real shop carries the requested category, say so (e.g. "Neither TALA nor AYBL sells hats."). You may add "You can try the Demo shop." Never mention the Gate, product or variant ids, search terms, tool names, "data problems", or apologies about your own process.
 Good: "I looked at TALA and AYBL. Light colours, a soft feel and size S in stock didn't come together in any sports bra under £100. If you're open to a darker colour, AYBL's Staple Sports Bra in black fits everything else."
 Bad: "No candidate meets the hard constraints. Searches: TALA 'sports bra', 'comfortable bra'… Variant gid://shopify/ProductVariant/1 does not belong to the verified product; a repeated query should not have happened."`;
 
 export function assortmentStop(shop: string, category: string, alternatives: string[]): string {
+  if (isSizeFree(category)) return missingCategory(shop, category, true);
   return `${shop} doesn't sell ${category}. It has: ${alternatives.join(", ")}. Try one of those, or add a model key for real shops.`;
+}
+
+function missingCategory(shop: string, category: string, knownAbsent: boolean): string {
+  if (shop === "TALA and AYBL" || shop === "AYBL and TALA") return `Neither TALA nor AYBL sells ${category}.`;
+  return knownAbsent ? `${shop} doesn't sell ${category}.` : `I couldn't find ${category} at ${shop}.`;
 }
 
 export function selectionStop(shop: string, category: string, products: import("./adapters/types.ts").Product[],
     profile: import("./runner.ts").Profile, ranking: ReturnType<typeof import("./recommendation.ts").candidateRanking>, alternatives?: string[]): string {
+  const sizeFree = isSizeFree(category);
+  const size = sizeFree ? undefined : profile.size;
+  products = products.filter(product => !isDifferentAccessoryCategory(category, product.title));
   const checked = products.flatMap(product => product.variants.map(variant => ({ product, variant })));
   const stocked = checked.filter(({ variant }) => variant.available);
   const sized = stocked.filter(({ variant }) => ranking.fitsSize(variant));
   const priced = sized.filter(({ variant }) => variant.currency === profile.currency);
   const cheapest = Math.min(...priced.map(({ variant }) => variant.price));
-  if (checked.length && !stocked.length) return `${shop} has ${category}, but every size is sold out right now.${alternatives ? ` Try another item (it also has: ${alternatives.filter(item => item !== category).join(", ")}), or add a model key for real shops.` : " Try another item."}`;
-  if (stocked.length && !sized.length && profile.size) return `${shop} has ${category} in stock, but none in size ${profile.size}.`;
+  if (checked.length && !stocked.length) return sizeFree ? `${category[0]?.toUpperCase()}${category.slice(1)} are sold out at ${shop} right now.` :
+    `${shop} has ${category}, but every size is sold out right now.${alternatives ? ` Try another item (it also has: ${alternatives.filter(item => item !== category).join(", ")}), or add a model key for real shops.` : ""}`;
+  if (stocked.length && !sized.length && size) return `${shop} has ${category} in stock, but none in size ${size}.`;
   if (priced.length && priced.length === sized.length && cheapest > ranking.budget)
-    return `The cheapest in-stock match for ${category}${profile.size ? ` in size ${profile.size}` : ""} is ${profile.currency} ${cheapest}, over your budget of ${profile.currency} ${ranking.budget}.`;
+    return `The cheapest in-stock match for ${category}${size ? ` in size ${size}` : ""} is ${profile.currency} ${cheapest}, over your budget of ${profile.currency} ${ranking.budget}.`;
   const exclusions = priced.filter(({ variant }) => variant.price <= ranking.budget).map(({ product, variant }) => ranking.exclusion(product, variant));
   if (exclusions.length && exclusions.every(Boolean))
     return `In-stock ${category} within budget didn't meet your preferences: ${[...new Set(exclusions.map(reason => reason?.replace(/\.$/, "")))].join("; ")}.`;
-  return products.length ? "No candidate meets both preferences and budget" : `I couldn't find ${category} at ${shop}. Try another item.`;
+  return products.length ? "No candidate meets both preferences and budget" :
+    isSizeFree(category) ? missingCategory(shop, category, false) : `I couldn't find ${category} at ${shop}.`;
 }

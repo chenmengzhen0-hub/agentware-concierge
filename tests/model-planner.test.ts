@@ -13,6 +13,47 @@ import { isPairingRequest, pairingContext, seriesName } from "../src/pairing.ts"
 
 const openaiToolName = openAiTools()[0]!.function.name;
 
+test("the model receives normalized tastes and size-free stop rules", async () => {
+  for (const taskContext of ["普通连帽衫，不需要显身材", "a plain hoodie, no need to show my shape", "帽子"]) {
+    let prompt = "";
+    const planner = new ModelPlanner({
+      protocol: "openai", baseUrl: "https://example.test", model: "fixture", apiKey: "local-test", realMode: true,
+      taskContext, profile: { required: ["显身材", "cotton"], soft: ["wants: Show my shape"], avoided: [],
+        currency: "GBP", perItemMax: 100, cartMax: 100 },
+      fetcher: async (_url, init) => {
+        prompt = JSON.parse(String(init?.body)).messages.at(-1).content;
+        return openAiResponse("search", { site: "TALA", query: "fixture", reason: "search" });
+      },
+    });
+    await planner.next([]);
+    assert.match(prompt, /must show "cotton"/);
+    assert.doesNotMatch(prompt, /must show "显身材"/);
+    if (taskContext !== "帽子") assert.doesNotMatch(prompt, /wants: Show my shape|Style direction she chose: SHOW MY SHAPE/i);
+    else {
+      assert.doesNotMatch(prompt, /exact available size S/);
+      assert.match(prompt, /size-free.*do not mention (?:a )?size/i);
+      assert.match(prompt, /never suggest (?:a )?different categor/i);
+    }
+  }
+});
+
+test("empty accessory searches use the shared reason even when the model invents a size or a substitute", async () => {
+  const planner = new ModelPlanner({
+    protocol: "openai", baseUrl: "https://example.test", model: "fixture", apiKey: "local-test",
+    taskContext: "棒球帽", realMode: true,
+    fetcher: async () => openAiResponse("stop", { site: "TALA", reason: "Nothing in size S. Try leggings." }),
+  });
+  const history = ([
+    ["TALA", "wearetala.myshopify.com"],
+    ["AYBL", "abulfit.myshopify.com"],
+  ] as const).map(([site, domain]) => ({
+    action: { type: "search" as const, site, domain, query: "hats", reason: "check" },
+    gate: "allow" as const, reason: "", result: { data: [], summary: "empty", apiCalls: 0, estimatedUsd: 0 },
+  }));
+  assert.equal((await planner.next(history))?.reason, "Neither TALA nor AYBL sells hats.");
+  assert.equal(await planner.closingReason(history), "Neither TALA nor AYBL sells hats.");
+});
+
 test("pairing context only includes handed-off names, colour, shop and price", async () => {
   let request: StartRequest | undefined;
   const service = new ConciergeService({ runsRoot: "", runFactory: (input) => {
