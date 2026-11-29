@@ -1,6 +1,7 @@
 import { mockProfile, REAL_STORE_PROFILE } from "./profiles.ts";
 import type { SavedPreferences } from "./preferences.ts";
 import { inferGender } from "./product-gender.ts";
+import { resolveStyles, stylesInText } from "./styles.ts";
 
 export interface StartBody { task?: string; mode?: string; useDemo?: boolean }
 
@@ -20,7 +21,7 @@ export function resolveProfile(body: StartBody, saved: SavedPreferences | undefi
   const { realMode, useDemo } = resolveStartMode(body);
   if (saved) return realMode ? tasteProfile(saved, body.task) : { ...saved, currency: "CAD" };
   if (useDemo || !realMode) return mockProfile();
-  return { ...REAL_STORE_PROFILE, ...inferGender(body.task ?? "", []) };
+  return { ...REAL_STORE_PROFILE, ...inferGender(body.task ?? "", []), styles: resolveStyles([], body.task ?? "") };
 }
 
 /**
@@ -33,5 +34,7 @@ export function tasteProfile(saved: SavedPreferences, task = "") {
   const soft = [...saved.required.map((term) => `wants: ${term}`), ...saved.avoided.map((term) => `would rather avoid: ${term}`)];
   const { gender: _gender, genderSource: _genderSource, ...profile } = saved;
   return { ...profile, currency: "GBP", required: [] as string[], avoided: [] as string[], soft,
-    ...inferGender(task, [...saved.required, ...saved.avoided, ...saved.about]) };
+    ...inferGender(task, [...saved.required, ...saved.avoided, ...saved.about]),
+    // Her chips, plus what her own saved words already ask for ("拍照不尴尬" is a low-key wish), plus the task.
+    styles: resolveStyles([...(saved.styles ?? []), ...stylesInText([...saved.required, ...saved.about].join(" "))], task) };
 }

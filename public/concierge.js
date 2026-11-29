@@ -113,6 +113,14 @@ function renderShopStrip(mode = stripMode) {
   strip.replaceChildren(...parts);
 }
 
+const STYLE_IDS = ["low-key", "show-shape", "eco"];
+/** Low-key and Show my shape exclude each other; picking one clears the other. Eco combines with either. */
+export function toggleStyle(selected, style, on) {
+  const next = new Set(selected); if (!on) { next.delete(style); return STYLE_IDS.filter((s) => next.has(s)); }
+  next.add(style); if (style === "low-key") next.delete("show-shape"); if (style === "show-shape") next.delete("low-key");
+  return STYLE_IDS.filter((s) => next.has(s));
+}
+
 export async function loadShops() {
   const shops = await getJson("/api/shops");
   for (const shop of shops) shopByDomain.set(shop.domain, shop);
@@ -629,7 +637,7 @@ function renderStop(data) {
 function renderPreferences(preferences) {
   const card = $("preference-card"); card.hidden = !preferences; if (!preferences) return;
   card.replaceChildren(node("strong", "", "Your preferences"), node("p", "muted", `Must be: ${preferences.required.join(", ") || "none"} · Avoid: ${preferences.avoided.join(", ") || "none"} · ${preferences.currency} ${preferences.perItemMax} per item · ${preferences.currency} ${preferences.cartMax} total`));
-  $("pref-required").value = preferences.required.join(", "); $("pref-avoided").value = preferences.avoided.join(", "); $("pref-item").value = preferences.perItemMax; $("pref-cart").value = preferences.cartMax; $("pref-currency").value = preferences.currency; $("pref-about").value = preferences.about?.join(" ") || "";
+  $("pref-required").value = preferences.required.join(", "); $("pref-avoided").value = preferences.avoided.join(", "); $("pref-item").value = preferences.perItemMax; $("pref-cart").value = preferences.cartMax; $("pref-currency").value = preferences.currency; $("pref-about").value = preferences.about?.join(" ") || ""; for (const style of STYLE_IDS) { const box = $("style-" + style); if (box) box.checked = (preferences.styles || []).includes(style); }
 }
 function renderKey(status, running = false) {
   const key = status || { hasKey: false, source: "none", model: "scripted" };
@@ -725,6 +733,13 @@ function startDemoShop() {
 }
 
 if (typeof document !== "undefined") {
+  for (const style of STYLE_IDS) {
+    const box = $("style-" + style);
+    if (box) box.addEventListener("change", () => {
+      const selected = toggleStyle(STYLE_IDS.filter((s) => $("style-" + s)?.checked && s !== style), style, box.checked);
+      for (const s of STYLE_IDS) if ($("style-" + s)) $("style-" + s).checked = selected.includes(s);
+    });
+  }
   await loadProviders();
   await loadShops();
   let useDemo = false;
@@ -739,7 +754,7 @@ if (typeof document !== "undefined") {
   $("adjust").onclick = () => post("/api/follow-up", { message: $("adjustment").value, holdBack: holdBack.checked });
   $("start-over").onclick = async () => { const result = await post("/api/start-over"); if (result?.cleared) { useDemo = false; setShopMode("real"); $("task").value = ""; $("adjustment").value = ""; render(await getJson("/api/status")); } };
   $("preference-toggle").onclick = () => { $("preference-panel").hidden = !$("preference-panel").hidden; };
-  $("preference-save").onclick = async () => { const response = await post("/api/preferences", { required: $("pref-required").value, avoided: $("pref-avoided").value, perItemMax: $("pref-item").value, cartMax: $("pref-cart").value, currency: $("pref-currency").value, about: $("pref-about").value }); if (response?.preferences) { useDemo = false; renderPreferences(response.preferences); $("preference-panel").hidden = true; } };
+  $("preference-save").onclick = async () => { const response = await post("/api/preferences", { required: $("pref-required").value, avoided: $("pref-avoided").value, perItemMax: $("pref-item").value, cartMax: $("pref-cart").value, currency: $("pref-currency").value, about: $("pref-about").value, styles: STYLE_IDS.filter((style) => $("style-" + style)?.checked) }); if (response?.preferences) { useDemo = false; renderPreferences(response.preferences); $("preference-panel").hidden = true; } };
   $("key-save").onclick = async () => { const input = $("api-key"); const response = await post("/api/key", { protocol: $("protocol").value, baseUrl: $("base-url").value.trim(), model: currentModelValue(), key: input.value }); if (response?.key) { input.value = ""; $("key-result").textContent = "Saved."; $("key-result").className = "key-result good"; renderKey(response.key); syncModelForm(response.key); } };
   $("key-change").onclick = () => { $("key-input-field").hidden = false; $("key-save").hidden = false; $("key-change").hidden = true; $("api-key").focus(); };
   $("key-test").onclick = async () => { $("key-result").textContent = "Testing…"; $("key-result").className = "key-result"; const response = await post("/api/key/test"); const text = { usable: "Key is usable.", rejected: "Key was rejected (401).", network_error: "Network error while testing the key." }[response?.result] || "Could not test the key."; $("key-result").textContent = text; $("key-result").className = `key-result ${response?.result === "usable" ? "good" : "bad"}`; };

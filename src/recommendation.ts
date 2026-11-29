@@ -5,6 +5,7 @@
  */
 
 import { candidateVerdict, hasTerm, type ObservedProduct } from "./gate.ts";
+import { ecoEvidence, withoutUnbackedEco } from "./styles.ts";
 import { requiredTermVerdict } from "./terms.ts";
 import { summariseReviews, type Review, type ReviewSummary } from "./reviews.ts";
 import { addBudget, budgetMoney } from "./add-budget.ts";
@@ -175,10 +176,11 @@ export interface RecommendationInput {
  * up to two switchable options (inspected + passed every hard constraint) and the ruled-out list.
  */
 export function buildRecommendation(input: RecommendationInput): Recommendation {
-  const why = whyThisOne(input.addCartReason ?? "");
   const notMet = notMetList([input.addCartReason ?? "", input.handoffReason ?? ""]);
 
   const chosen = input.observed[input.chosenProductId];
+  // No greenwashing on our side: a "why" may call the pick eco only if the store's own text makes that claim.
+  const why = withoutUnbackedEco(whyThisOne(input.addCartReason ?? ""), ecoEvidence(chosen?.attributes ?? []));
   const chosenVariant = chosen?.variants.find((variant) => variant.id === input.chosenVariantId);
   const chosenPrice = chosenVariant?.price ?? 0;
   const wantedColour = chosenVariant?.title ? colourFromTitle(chosenVariant.title) : undefined;
