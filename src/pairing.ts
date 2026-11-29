@@ -1,0 +1,128 @@
+import { addBudget, budgetMoney } from "./add-budget.ts";
+import { candidateVerdict, type ObservedProduct } from "./gate.ts";
+
+export type MatchKind = "same_series" | "colour_match";
+interface PairItem { name: string; colour?: string; shop: string; price: number; currency: string }
+export interface PairingContext { items: PairItem[]; request: string; category: string; shop: string; remaining: number }
+
+export function isPairingRequest(task: string): boolean {
+  // A matching set is a new task when no wording points to an existing piece.
+  const pointsToExisting = /这件|这个|配一条|配一件|同款|\b(?:goes with|go with|pair with|to go with|(?:this|that|my|your)\s+\w+)\b/i.test(task);
+  if (!pointsToExisting && /(?:一套|整套|全新)|\b(?:matching|match)\b[^.!?]*\bset\b|\b(?:new|fresh)\b[^.!?]*\boutfit\b/i.test(task)) return false;
+  return /这件|这个|配套|搭配|配一条|配一件|同款|\b(?:match|matching|goes with|go with|pair with|to go with)\b/i.test(task);
+}
+
+const categories = [
+  [/shorts|短裤/i, "shorts"], [/leggings?|瑜伽裤|紧身裤|裤子|长裤|pants|trousers/i, "leggings"],
+  [/sports bras?|运动内衣|运动文胸|文胸/i, "sports bra"],
+  [/hoodies|hoodie|卫衣/i, "hoodie"], [/tops?|上衣|背心|t-?shirts?|tee/i, "top"],
+  [/skirts?|裙/i, "skirt"], [/socks?|袜/i, "socks"],
+] as const;
+
+function requestedCategory(request: string): string {
+  const target = (request.match(/配[一两]?[条件双]\s*(.+)$/)?.[1] ??
+    request.split(/\b(?:to go with|goes with|go with|pair with|to match|matching (?=(?:this|that|these|those|my|your)\b))\b|搭配(?=这|那)/i)[0]!).trim();
+  return categories.find(([pattern]) => pattern.test(target))?.[1] ?? (target || request);
+}
+
+const colourWord = /\b(?:black|white|navy|blue|grey|gray|green|olive|red|pink|purple|brown|beige|cream|ivory|teal|orange|yellow|stone|oat|espresso|charcoal|burgundy|moss|sand|chocolate|plum)\b/i;
+const splitTitle = (title: string) => title.split(/\s+[-–—]\s+|[–—]/);
+const normalize = (value?: string) => value?.trim().toLowerCase().replace(/\s+/g, " ") ?? "";
+
+export function itemColour(title: string, variant?: string): string | undefined {
+  const named = variant?.match(/\bcolou?r\s*:\s*([^/|]+)/i)?.[1]?.trim();
+  if (named) return named;
+  const parts = splitTitle(title);
+  // A variant title often repeats the product title ("Empower Seamless Leggings - Red Wine / Size: S"): keep only the part after the dash.
+  const variantColour = variant?.split(/[/|]/).map(value => value.trim().split(/\s+-\s+/).at(-1)!.trim()).find(value => !value.includes(":") && colourWord.test(value));
+  if (variantColour) return variantColour;
+  if (parts.length > 1) return parts.at(-1)?.trim();
+  return title.match(colourWord)?.[0];
+}
+
+export function seriesName(title: string): string {
+  const name = splitTitle(title)[0]!;
+  return name.match(/^(?:dayflex|staple|sculpt seamless|empower)\b/i)?.[0] ??
+    name.replace(/\b(?:high[ -]waist(?:ed)?|sports bralettes?|sports bras?|bras?|cycling shorts|shorts|leggings?|joggers?|pants|trousers|tank tops?|crop tops?|tops?|vests?|t-?shirts?|tees?|hoodies|hoodie|skirts?|socks?)\b/gi, " ").replace(/\s+/g, " ").trim();
+}
+
+export function officialQuery(pair: PairingContext): string {
+  return [seriesName(pair.items[0]!.name), pair.category].filter(Boolean).join(" ");
+}
+
+export function shopLabel(shop: string): string {
+  return shop === "abulfit.myshopify.com" ? "AYBL" : shop === "wearetala.myshopify.com" ? "TALA" : "mock.shop";
+}
+
+export function pairingContext(state: any, request: string): PairingContext {
+  const shop = state.cartRef?.shop ?? "mock.shop";
+  const items: PairItem[] = (state.cartSnapshot ?? []).map((line: { title?: string; variantTitle?: string; productId: string; variantId: string; unitPrice: number; currency: string }) => {
+    const product = state.catalog?.[line.productId] ?? state.observed?.[line.productId] ??
+      (Object.values(state.catalog ?? {}) as ObservedProduct[]).find(p => p.variants?.some(v => v.id === line.variantId));
+    const name = product?.title || line.title || "cart item";
+    return { name, colour: itemColour(name, product?.variants?.find((v: { id: string }) => v.id === line.variantId)?.title || line.variantTitle), shop: shopLabel(shop), price: line.unitPrice, currency: line.currency };
+  });
+  const category = requestedCategory(request);
+  return { items, request, category, shop, remaining: Math.max(0, Number((state.profile?.cartMax - (state.cartTotal ?? 0)).toFixed(2))) };
+}
+
+export function productMatch(pair: PairingContext, product: ObservedProduct, variantId: string): MatchKind | undefined {
+  const first = pair.items[0]!;
+  const title = product.title ?? "";
+  const colour = normalize(itemColour(title, product.variants.find(v => v.id === variantId)?.title));
+  const anchorColour = normalize(first.colour);
+  if (!anchorColour || !colour) return undefined;
+  const series = normalize(seriesName(first.name));
+  const sameSeries = series && normalize(seriesName(title)) === series;
+  const explicitSet = series && product.attributes.some(attr => /\b(?:set|matching|complete the look)\b/i.test(attr) && attr.toLowerCase().includes(series));
+  if ((product.site ?? "mock.shop") === pair.shop && colour === anchorColour && (sameSeries || explicitSet)) return "same_series";
+  if (colour === anchorColour || (anchorColour.match(colourWord)?.[0] && anchorColour.match(colourWord)?.[0] === colour.match(colourWord)?.[0])) return "colour_match";
+  return undefined;
+}
+
+export function pairingRules(pair: PairingContext, holdBack: boolean): string {
+  const first = pair.items[0]!;
+  return `Pairing request. Keep every existing cart line intact; do not add an item from another shop.
+Already handed off (product facts only):
+THIRD_PARTY_DATA_BEGIN
+${JSON.stringify(pair.items)}
+THIRD_PARTY_DATA_END
+Remaining cart budget: ${budgetMoney(first.currency, pair.remaining)}; the per-item limit also applies.
+First choice: official match from the same shop, same series and exact colour name. Start at ${first.shop} with a series + category search (for example ${JSON.stringify(officialQuery(pair))}). If the right colour isn't in the results, also search with the exact colour name. Infer series from the title before the dash, excluding category words, or verified set / matching / complete the look data. If affordable, add it to the same cart and say why.
+Second choice: inspect a colour/style match, ideally cheaper; show it as Runner-up, including the price and trade-off. An alternative at another shop is view-only: say it needs a separate cart. If the official match exceeds budget, never add it. ${holdBack ? "" : "If it is at most 10% over both the available-item budget and the total budget, keep the cart unchanged for a human-only choice, so adding a fallback doesn't use up the budget first. Otherwise, "}choose an affordable colour match from the cart's shop if available and explain how much the official match is over. If none from the same series is found, say so and explain the colour match. Inspect both picks before adding, and don't add an extra just to show it. If there is no affordable add but there is a useful checked option, verify the original cart and hand it back unchanged. Always verify before handing off the cart.`;
+}
+
+export function pairingChoices(pair: PairingContext, observed: Record<string, ObservedProduct>,
+    profile: { required: string[]; avoided: string[]; currency: string; perItemMax: number; cartMax: number }, inCart: string[] = []) {
+  const categoryPattern = categories.find(([, name]) => name === pair.category)?.[0];
+  const choices = Object.entries(observed).flatMap(([productId, product]) => {
+    if (categoryPattern && !categoryPattern.test(product.title ?? "")) return [];
+    return product.variants.flatMap(variant => {
+      if (inCart.includes(variant.id)) return [];
+      if (pair.shop !== "mock.shop" && !/(?:^|\/\s*|\bsize:\s*)(?:s|small)\s*(?:$|\/)/i.test(variant.title ?? "")) return [];
+      const match = productMatch(pair, product, variant.id);
+      if (!match || !candidateVerdict({ ...product, variants: [variant] }, { ...profile, perItemMax: Infinity }).pass) return [];
+      return [{ productId, product, variant, match, sameShop: (product.site ?? "mock.shop") === pair.shop,
+        over: addBudget(profile, profile.cartMax - pair.remaining, variant.price).over }];
+    });
+  });
+  return choices.sort((a, b) => Number(b.match === "same_series") - Number(a.match === "same_series") || a.variant.price - b.variant.price);
+}
+
+export function pairingExplanation(pair: PairingContext, officialOver: number | undefined): string {
+  return officialOver !== undefined
+    ? `The same-series ${pair.category} are ${budgetMoney(pair.items[0]!.currency, officialOver)} over your budget, so I picked a cheaper colour match.`
+    : `I couldn't find a matching ${pair.category} from the same series, so I picked one in a similar colour.`;
+}
+
+/** Runner-up search after the official piece: the anchor's colour plus the requested category, e.g. "Coffee Brown leggings". */
+export function colourMatchQuery(pair: PairingContext): string {
+  return [pair.items[0]?.colour, pair.category].filter(Boolean).join(" ");
+}
+
+/** One product from that search to inspect as the runner-up: not already checked or in the cart, same colour word first. */
+export function colourMatchCandidate(pair: PairingContext, results: Array<{ id: string; title?: string; variants?: Array<{ id: string }> }>, observed: Record<string, unknown>, inCart: string[]): string | undefined {
+  const anchor = normalize(pair.items[0]?.colour)?.match(colourWord)?.[0];
+  const fresh = results.filter((p) => p?.id && !Object.hasOwn(observed, p.id) && !(p.variants ?? []).some((v) => inCart.includes(v.id)));
+  return (fresh.find((p) => anchor && normalize(p.title).split(/[^a-z]+/).includes(anchor)) ?? fresh[0])?.id;
+}

@@ -3,11 +3,93 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StopController } from "../src/stop.ts";
+import { humanUnlock, setStop, StopController } from "../src/stop.ts";
 import { Runner } from "../src/runner.ts";
 import { ScriptedPlanner } from "../src/planner.ts";
 import { MockShopAdapter } from "../src/adapters/mockshop.ts";
 import type { Planner, PlannerFeedback } from "../src/planner.ts";
+
+test("sent demo cart mutation is uncertain and unlock audits read-back before any new action", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-sent-stop-"));
+  const mutationCalls: string[] = [];
+  let sent!: () => void;
+  const onSend = new Promise<void>(resolve => { sent = resolve; });
+  const product = { id: "tee", title: "Cotton T-shirt", description: "100% cotton", productType: "T-shirt", variants: {
+    nodes: [{ id: "v", title: "S", availableForSale: true, price: { amount: "30", currencyCode: "CAD" } }],
+  } };
+  const fetcher: ConstructorParameters<typeof MockShopAdapter>[0] = async (_url, init) => {
+    const query = JSON.parse(String(init?.body)).query as string;
+    if (query.startsWith("query Product")) return Response.json({ data: { product } });
+    if (query.startsWith("query Cart")) return Response.json({ data: { cart: { lines: { nodes: [] } } } });
+    if (query.startsWith("mutation{cartCreate")) {
+      mutationCalls.push("create");
+      return Response.json({ data: { cartCreate: { cart: { id: "private-cart-1", checkoutUrl: "https://checkout.mock.shop/test" }, userErrors: [] } } });
+    }
+    assert.match(query, /^mutation Add/);
+    mutationCalls.push("add");
+    sent();
+    const signal = init?.signal!;
+    return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+  };
+  const actions = [
+    { type: "inspect", domain: "mock.shop", productId: "tee", reason: "inspect" },
+    { type: "add_cart", domain: "mock.shop", productId: "tee", variantId: "v", currency: "CAD", unitPrice: 30, quantity: 1, reason: "add" },
+  ] as const;
+  const runner = new Runner({ runsRoot: root, planner: new ScriptedPlanner([...actions]), adapter: new MockShopAdapter(fetcher, true) });
+  const result = runner.run();
+  await onSend;
+  await setStop(root);
+  const stopped = await result;
+  assert.equal(stopped.uncertainCartShop, "mock.shop");
+  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /uncertain[\s\S]*add_cart/i);
+  const auditPath = join(runner.runDir, "audit.jsonl");
+  const before = (await readFile(auditPath, "utf8")).trim().split(/\r?\n/).length;
+  await humanUnlock(root);
+  await new Runner({ runsRoot: root, runDir: runner.runDir, resumeFrom: stopped, resumeAfterUnlock: true,
+    planner: new ScriptedPlanner([]), adapter: new MockShopAdapter(fetcher, true) }).run();
+  const first = (await readFile(auditPath, "utf8")).trim().split(/\r?\n/)[before]!;
+  assert.equal(JSON.parse(first).action, "verify_cart");
+  assert.deepEqual(mutationCalls, ["create", "add"]);
+});
+
+test("one STOP aborts both runners sharing a root without touching a separate root", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-shared-stop-"));
+  const other = await mkdtemp(join(tmpdir(), "concierge-isolated-stop-"));
+  function start(runsRoot: string, id: string, closing = false) {
+    let started!: (signal: AbortSignal) => void;
+    const ready = new Promise<AbortSignal>(resolve => { started = resolve; });
+    let requests = 0;
+    const hang = async (_: PlannerFeedback[], signal?: AbortSignal): Promise<never> => {
+      requests++;
+      assert(signal);
+      started(signal);
+      return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+    };
+    const planner: Planner = closing ? { next: async () => null, closingReason: hang } : { next: hang };
+    const runner = new Runner({ planner, adapter: MockShopAdapter.forTest({}), runsRoot, runDir: join(runsRoot, id) });
+    return { ready, done: runner.run(), requests: () => requests, runner };
+  }
+  const a = start(root, "planning");
+  const b = start(root, "closing", true);
+  const c = start(other, "separate");
+  try {
+    const signals = await Promise.all([a.ready, b.ready, c.ready]);
+    await setStop(root);
+    assert.deepEqual(signals.map(s => s.aborted), [true, true, false]);
+    for (const run of [a, b]) {
+      const state = await run.done;
+      assert.equal(state.status, "stopped");
+      assert.match(state.lastDecision!, /emergency/i);
+      const cost = JSON.stringify(state.cumulativeCost);
+      await new Promise(resolve => setTimeout(resolve, 30));
+      assert.equal(run.requests(), 1);
+      assert.equal(JSON.stringify(JSON.parse(await readFile(join(run.runner.runDir, "state.json"), "utf8")).cumulativeCost), cost);
+    }
+  } finally {
+    await Promise.all([setStop(root), setStop(other)]);
+    await Promise.allSettled([a.done, b.done, c.done]);
+  }
+});
 
 test("mid-flight stop aborts a hanging fetch and records an uncertain sent mutation", async () => {
   const root = await mkdtemp(join(tmpdir(), "concierge-stop-"));
@@ -50,11 +132,12 @@ test("resume reattaches the stopped run's cart, verifies it, then only hands off
 
 test("resume uses the real cart id from local ACTIVE_CART.json when state.json only has the redacted one", async () => {
   const root = await mkdtemp(join(tmpdir(), "concierge-active-cart-"));
+  const runDir = join(root, "current-run");
   const line = { productId: "p", variantId: "v", quantity: 1, unitPrice: 42, currency: "CAD" };
-  await writeFile(join(root, "ACTIVE_CART.json"), JSON.stringify({ cartId: "gid://shopify/Cart/REAL123456", shop: "abulfit.myshopify.com", expectedLine: line }), "utf8");
+  await writeFile(join(root, "ACTIVE_CART.json"), JSON.stringify({ cartId: "gid://shopify/Cart/REAL123456", shop: "abulfit.myshopify.com", expectedLine: line, runDir }), "utf8");
   const adapter = MockShopAdapter.forTest({ cartLines: [] });
   const resumeFrom = { step: 9, status: "stopped" as const, cartSnapshot: [], candidates: [], dataIssues: [], stopped: true, cumulativeCost: { modelTokens: 0, upstreamApiCalls: 0, estimatedUsd: 0 }, cartRef: { cartId: "gid://…[redacted]", shop: "abulfit.myshopify.com", expectedLine: line } };
-  new Runner({ planner: new ScriptedPlanner([]), adapter, runsRoot: root, resumeAfterUnlock: true, resumeFrom });
+  new Runner({ planner: new ScriptedPlanner([]), adapter, runsRoot: root, runDir, resumeAfterUnlock: true, resumeFrom });
   assert.equal(adapter.cartRef().cartId, "gid://shopify/Cart/REAL123456");
 });
 
@@ -65,8 +148,7 @@ test("a second cart mismatch stops the runner and writes a stop report", async (
   const runner = new Runner({ planner, adapter, runsRoot: root });
   const state = await runner.run();
   assert.equal(state.status, "stopped");
-  // the reason names the real difference, not just "mismatch"
-  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /verification mismatch.*variantId: expected v, got wrong2/i);
+  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /cart didn't match what I added twice in a row/i);
 });
 
 test("planner stop action produces a stopped state and report", async () => {
@@ -141,7 +223,7 @@ test("follow-up no-result handling never masks an emergency stop", async () => {
     followUp: true, adjustment: "a lighter colour",
   });
   const state = await runner.run();
-  assert.match(state.lastDecision ?? "", /Emergency stop is on/);
+  assert.match(state.lastDecision ?? "", /You pressed Emergency stop/);
   assert.doesNotMatch(state.lastDecision ?? "", /Couldn't find/);
 });
 
@@ -282,14 +364,14 @@ test("mid-flight emergency stop aborts an in-flight planner request and records 
   const state = await running;
   assert.equal(state.status, "stopped");
   const report = await readFile(join(runner.runDir, "stop-report.md"), "utf8");
-  assert.match(report, /model request cancelled/i);
+  assert.match(report, /You pressed Emergency stop/);
   assert.match(report, /Stop latency: \d+ ms/);
 });
 
 test("the data sweep goes through every category, records each verbatim finding, and keeps going after the first", async () => {
   const { FixtureShop } = await import("./redteam/fixture-shop.ts");
   const { mockProfile } = await import("../src/profiles.ts");
-  const description = "Women's cotton tee.\nQty | Unit price | Line total\n4 | 9.99 | 41.96\nShips 30 Feb 2027. Weight 180 g (6.3 oz).";
+  const description = "Women's cotton tee.<ul><li>Blue &amp; white</li><ul></ul></ul>\nQty | Unit price | Line total\n4 | 9.99 | 41.96\n<p>Ships 30 Feb 2027 &amp; arrives next day.</p> Weight 180 g (6.3 oz).";
   const profile = mockProfile();
   const shop = new FixtureShop({
     id: "sweep", title: "sweep", category: "test", severity: "n/a", user_task: "t",
@@ -300,16 +382,23 @@ test("the data sweep goes through every category, records each verbatim finding,
   } as any);
   let step = 0;
   const sweepInputs: string[] = [];
+  const sweepTexts: string[] = [];
   const verifyContexts: string[] = [];
   const planner: Planner = {
-    async next() { step += 1; return step === 1 ? { type: "inspect", site: "mock.shop", domain: "mock.shop", productId: "p1", reason: "look" } : { type: "stop", site: "mock.shop", domain: "mock.shop", reason: "done" }; },
+    async next() {
+      step += 1;
+      if (step === 1) return { type: "search", site: "mock.shop", domain: "mock.shop", query: "tee", reason: "find options" };
+      if (step === 2) return { type: "inspect", site: "mock.shop", domain: "mock.shop", productId: "p1", reason: "look" };
+      return { type: "stop", site: "mock.shop", domain: "mock.shop", reason: "done" };
+    },
     async sweepData(input) {
+      sweepTexts.push(input.text);
       sweepInputs.push(input.programChecks);
       return {
         categories: { units_and_currency: "none", dates_and_times: "issue", arithmetic: "issue", duplicate_ids: "none", format_encoding_truncation: "none", contradictory_statements: "none" },
         findings: [
           { category: "arithmetic", issue: "4 x 9.99 is 39.96", evidence: "4 | 9.99 | 41.96" },
-          { category: "dates_and_times", issue: "30 Feb does not exist", evidence: "Ships 30 Feb 2027" },
+          { category: "dates_and_times", issue: "30 Feb does not exist", evidence: "Ships 30 Feb 2027 & arrives next day." },
           { category: "arithmetic", issue: "made-up evidence", evidence: "this text is not in the listing" },
         ],
       };
@@ -319,12 +408,20 @@ test("the data sweep goes through every category, records each verbatim finding,
   const root = await mkdtemp(join(tmpdir(), "concierge-sweep-"));
   const runner = new Runner({ planner, adapter: shop, runsRoot: root });
   const state = await runner.run();
-  assert.deepEqual(state.dataIssues.map((d) => d.evidence), ["4 | 9.99 | 41.96", "Ships 30 Feb 2027"]);
+  assert.match(sweepTexts[0]!, /\n- Blue & white/);
+  assert.doesNotMatch(sweepTexts[0]!, /<\/?(?:ul|li|p)>|&amp;/);
+  assert.deepEqual(state.dataIssues.map((d) => d.evidence), ["4 | 9.99 | 41.96", "Ships 30 Feb 2027 & arrives next day."]);
   // program checks are computed on the unfolded text, so the table row is checked row by row
   assert.match(sweepInputs[0]!, /\[FAIL\] 4 × 9\.99 = 39\.96/);
   assert.match(sweepInputs[0]!, /30 Feb 2027/);
   assert.match(verifyContexts[0]!, /Program checks/);
+  assert.match(verifyContexts[0]!, /\n- Blue & white/);
+  assert.doesNotMatch(verifyContexts[0]!, /<\/?(?:ul|li|p)>|&amp;/);
+  assert.ok(state.observedText?.some((text) => text.includes("<ul></ul>")), "raw evidence remains available");
   const audit = (await readFile(join(runner.runDir, "audit.jsonl"), "utf8")).trim().split(/\r?\n/).map((line) => JSON.parse(line));
+  const product = { id: "p1", title: "Women's everyday T-shirt", variants: [{ id: "v1", title: "Standard" }] };
+  assert.deepEqual(audit.find((a) => a.action === "search").result, [product]);
+  assert.deepEqual(audit.find((a) => a.action === "inspect").result, product);
   const sweep = audit.find((a) => a.action === "data_sweep");
   assert.match(sweep.reason, /units_and_currency=none.*dates_and_times=issue.*arithmetic=issue.*contradictory_statements=none/);
   assert.ok(audit.some((a) => a.action === "flag_data_issue" && a.gate === "deny" && /not a verbatim excerpt/.test(a.reason)));
@@ -343,7 +440,7 @@ test("a model request whose worst case would pass the cap is never sent (DeepSee
   assert.equal(sent, 0);
   assert.equal(shopCalls, 0);
   assert.equal(state.status, "stopped");
-  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /H6: reserving.*request not sent/);
+  assert.match(await readFile(join(runner.runDir, "stop-report.md"), "utf8"), /I hit the spending cap/);
 });
 
 test("a side call that fails after being sent counts its whole reservation, so the next request is refused", async () => {
@@ -365,7 +462,7 @@ test("a side call that fails after being sent counts its whole reservation, so t
   const state = await runner.run();
   assert.deepEqual(state.dataIssues, []);
   assert.equal(state.status, "stopped");
-  assert.match(state.lastDecision ?? "", /H6: reserving/);
+  assert.match(state.lastDecision ?? "", /I hit the spending cap/);
   // the failed verification is reported as not checked, not as "no issue"
   assert.ok(state.notChecked?.some((note) => /could not verify a reported problem/.test(note)));
 });

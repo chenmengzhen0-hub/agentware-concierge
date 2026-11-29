@@ -5,6 +5,9 @@ import type { GatePolicy } from "./gate.ts";
 import type { Planner, PlannerFeedback } from "./planner.ts";
 import { Runner, type Profile, type RunState } from "./runner.ts";
 import { descriptions } from "./tools.ts";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { STOP_LOCKED } from "./stop.ts";
 
 export const MCP_TOOL_PREFIX = "concierge_";
 
@@ -65,6 +68,7 @@ interface Job { action: Action; resolve: (feedback: PlannerFeedback) => void; re
 
 export interface McpBridgeOptions {
   runsRoot?: string;
+  mode?: "mock" | "real";
   /** A fresh adapter (or factory) per run, so a run after stop/handoff starts a clean cart. */
   adapter: SiteAdapter | (() => SiteAdapter);
   profile?: Profile;
@@ -96,16 +100,23 @@ export class McpBridgePlanner implements Planner {
 
   /** Hand one action to the running Runner and await its PlannerFeedback. */
   async submit(action: Action): Promise<PlannerFeedback> {
+    if (this.isLocked()) return { action, gate: "stop", reason: STOP_LOCKED };
     const feedback = new Promise<PlannerFeedback>((resolve, reject) => {
       this.jobs.push({ action, resolve, reject });
     });
     this.wake?.();
     this.ensureRun();
-    return feedback;
+    const result = await feedback;
+    return action.type === "prepare_checkout" && result.gate === "allow" ? {
+      ...result, result: { ...result.result!, data: undefined, summary: "Checkout is ready in the local console (not opened)." },
+    } : result;
   }
 
   /** Snapshot for concierge_status. Never touches the Runner's next(). */
-  status(): McpStatus { return { running: this.running, runDir: this.runDir, state: this.latestState }; }
+  status(): McpStatus {
+    const state = this.latestState && { ...this.latestState, checkoutUrl: undefined };
+    return { running: this.running, runDir: this.runDir, state };
+  }
 
   async next(history: PlannerFeedback[], signal?: AbortSignal): Promise<Action | null> {
     this.lastHistory = history;
@@ -146,14 +157,27 @@ export class McpBridgePlanner implements Planner {
     if (this.running) return;
     this.running = true;
     const adapter = typeof this.options.adapter === "function" ? this.options.adapter() : this.options.adapter;
+    let resume = this.latestState?.uncertainCartShop ? this.latestState : undefined;
+    if (resume && this.runDir) {
+      try {
+        const disk = JSON.parse(readFileSync(join(this.runDir, "state.json"), "utf8")) as RunState;
+        // The console may already have verified this cart after human unlock.
+        if (!disk.uncertainCartShop && disk.status === "waiting_for_human") resume = undefined;
+      } catch { /* use last known unresolved state */ }
+    }
     const runner = new Runner({
       planner: this,
       adapter,
       runsRoot: this.options.runsRoot ?? "runs",
+      runDir: resume ? this.runDir : undefined,
+      resumeFrom: resume,
+      resumeAfterUnlock: Boolean(resume),
+      mode: this.options.mode,
       profile: this.options.profile,
       policy: this.options.policy,
       slowMs: this.options.slowMs,
       entry: "mcp",
+      localHandoffs: true,
       onState: (state) => { this.latestState = state; },
     });
     this.runDir = runner.runDir;
@@ -172,14 +196,17 @@ export class McpBridgePlanner implements Planner {
     } else if (this.current) {
       this.resolveCurrent(state);
     }
-    if (this.jobs.length) this.ensureRun();
+    if (this.isLocked() || state?.uncertainCartShop || state?.lastDecision?.includes("Emergency stop")) {
+      for (const job of this.jobs.splice(0)) job.resolve({ action: job.action, gate: "stop", reason: state?.lastDecision ?? STOP_LOCKED });
+    } else if (this.jobs.length) this.ensureRun();
   }
+  private isLocked(): boolean { return existsSync(join(this.options.runsRoot ?? "runs", "STOP")); }
 }
 
 function synthesize(action: Action, state?: RunState): PlannerFeedback {
   if (action.type === "stop") return { action, gate: "allow", reason: state?.lastDecision ?? action.reason };
   if (state?.status === "waiting_for_human") {
-    return { action, gate: "allow", reason: action.reason, result: { summary: "Obtained checkout link for the person (not opened)", data: state.checkoutUrl ? { checkoutUrl: state.checkoutUrl } : undefined, apiCalls: 0, estimatedUsd: 0 } };
+    return { action, gate: "allow", reason: action.reason, result: { summary: "Checkout is ready in the local console (not opened).", apiCalls: 0, estimatedUsd: 0 } };
   }
   return { action, gate: "stop", reason: state?.lastDecision ?? "Run stopped" };
 }
@@ -220,7 +247,7 @@ export function statusMarkdown(status: McpStatus): string {
   lines.push(`- Cart: ${(state.cartSnapshot ?? []).length ? JSON.stringify(state.cartSnapshot) : "empty"}`);
   if (state.dataIssues?.length) lines.push(`- Data issues: ${state.dataIssues.map((item) => item.issue).join("; ")}`);
   if (state.suggestions?.length) lines.push(`- Local suggestions: ${state.suggestions.map((s) => s.productId).join(", ")}`);
-  if (state.checkoutUrl) lines.push(`- Handoff link: ${state.checkoutUrl}`);
+  if (state.status === "waiting_for_human" && state.cartSnapshot.length) lines.push("- Check the local console for checkout.");
   return lines.join("\n");
 }
 

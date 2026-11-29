@@ -200,3 +200,19 @@ test("other ways never include the chosen item or products that fail must-haves 
   assert.equal(ids.includes("sale"), false);
   assert.equal(ids.includes("full-cotton"), true);
 });
+
+// Moonny 11-29: the Embroidered Crew Socks showed as an option card (already in her cart) and again under Other ways.
+test("Other ways never repeat a product already shown as an option or already in the cart", () => {
+  const observed: Record<string, ObservedProduct> = Object.fromEntries([
+    tee("chosen", ["organic cotton women's tee"], 40),
+    tee("option", ["organic cotton women's tee"], 30),
+    tee("carted", ["organic cotton women's tee"], 28),
+  ]);
+  const plain = buildRecommendation({ chosenProductId: "chosen", chosenVariantId: "chosen-v", observed, reviews: {}, profile });
+  const shown = new Set(plain.options.map((option) => option.productId));
+  assert.ok(shown.size > 0, "fixture has options");
+  assert.equal(plain.otherWays.some((way) => shown.has(way.productId)), false);
+  const withCart = buildRecommendation({ chosenProductId: "chosen", chosenVariantId: "chosen-v", observed, reviews: {}, profile,
+    cart: { total: 68, max: 200, shop: "mock.shop", inCart: ["chosen-v", "carted-v"] } } as any);
+  assert.equal(withCart.otherWays.some((way) => way.productId === "carted"), false);
+});

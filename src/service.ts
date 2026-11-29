@@ -1,29 +1,41 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { STOP_LOCKED } from "./stop.ts";
 
 interface Runnable { runDir: string; run(): Promise<unknown> }
-export interface StartRequest { resume?: { state: any; runDir: string }; followUp?: true; followUpFrom?: { cartRef?: any; inCart?: string[]; cartTotal?: number }; adjustment?: string; task?: string; taskContext?: string; roundSummary?: string; profile?: any; previousCart?: unknown[]; mode?: "mock" | "real"; addSuggested?: { productId: string }; switchTo?: { productId: string }; recheck?: true }
+import { pairingContext, type PairingContext } from "./pairing.ts";
+import { inferGender, type GenderProfile } from "./product-gender.ts";
+
+export interface StartRequest { resume?: { state: any; runDir: string }; followUp?: true; followUpFrom?: { cartRef?: any; inCart?: string[]; cartTotal?: number }; adjustment?: string; task?: string; taskContext?: string; roundSummary?: string; profile?: any; previousCart?: unknown[]; mode?: "mock" | "real"; holdBack?: boolean; pairing?: PairingContext; addSuggested?: { productId: string; variantId?: string; confirmOverBudget?: true }; removeItem?: { productId: string; variantId: string; title: string }; switchTo?: { productId: string }; recheck?: true; historicalCartEdit?: boolean }
 interface ServiceOptions { runsRoot: string; runFactory: (request?: StartRequest) => Runnable }
 
 export class ConciergeService {
   private active?: Promise<unknown>;
   constructor(private options: ServiceOptions) {}
   async startRun(request?: StartRequest): Promise<{ accepted: true; runDir: string } | { accepted: false; reason: string }> {
+    if (existsSync(join(this.options.runsRoot, "STOP"))) return { accepted: false, reason: STOP_LOCKED };
     if (this.active) return { accepted: false, reason: "A task is already running" };
     const runner = this.options.runFactory(request);
     this.active = runner.run().catch((error) => ({ status: "stopped", error: error instanceof Error ? error.message : String(error) })).finally(() => { this.active = undefined; });
     return { accepted: true, runDir: runner.runDir };
   }
-  async startFollowUp(previous: any, message: string, _runDir?: string): ReturnType<ConciergeService["startRun"]> {
+  async startFollowUp(previous: any, message: string, _runDir?: string, holdBack?: boolean, pairing = false, taskGender?: GenderProfile): ReturnType<ConciergeService["startRun"]> {
     const addition = message.trim();
     if (!addition || !previous?.taskContext) return { accepted: false, reason: "Tell me what to change after a completed task." };
-    const taskContext = `${previous.taskContext}\nAdditional request: ${addition}`;
+    const pair = pairing ? pairingContext(previous, addition) : undefined;
+    const taskContext = pair ? addition : `${previous.taskContext}\nAdditional request: ${addition}`;
+    const mode = previous.mode ?? (previous.cartRef?.shop && previous.cartRef.shop !== "mock.shop" ? "real" : "mock");
     return this.startRun({
       task: taskContext, taskContext,
-      roundSummary: [previous.lastDecision, previous.addCartReason, previous.finalSummary, describeCart(previous.cartSnapshot)].filter(Boolean).join("; ") || "No conclusion was recorded.",
-      profile: previous.profile, followUp: true, adjustment: addition, previousCart: previous.cartSnapshot ?? [],
+      roundSummary: pair ? undefined : [previous.lastDecision, previous.addCartReason, previous.finalSummary, describeCart(previous.cartSnapshot)].filter(Boolean).join("; ") || "No conclusion was recorded.",
+      pairing: pair, holdBack: holdBack ?? previous.holdBack ?? false,
+      profile: previous.profile && mode === "real"
+        ? { ...previous.profile, ...taskGender, ...inferGender(addition, []) }
+        : previous.profile,
+      followUp: true, adjustment: addition, previousCart: previous.cartSnapshot ?? [],
       followUpFrom: { cartRef: previous.cartRef, inCart: previous.inCart, cartTotal: previous.cartTotal },
-      mode: previous.mode ?? (previous.cartRef?.shop && previous.cartRef.shop !== "mock.shop" ? "real" : "mock"),
+      mode,
     });
   }
   async waitForIdle(): Promise<void> { await this.active; }

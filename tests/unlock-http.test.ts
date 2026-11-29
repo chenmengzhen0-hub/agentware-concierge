@@ -6,6 +6,72 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
+test("HTTP STOP survives process restart and refuses every write entry", async () => {
+  const runsRoot = await mkdtemp(join(tmpdir(), "concierge-stop-restart-"));
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  const send = (path: string, body: object = {}, method = "POST") => fetch(base + path, {
+    method, headers: { origin: base, "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  let child: ReturnType<typeof spawn> | undefined;
+  async function boot() {
+    const output: string[] = [];
+    child = spawn(process.execPath, ["--import", "./tests/fixtures/offline-demo-shop.mjs", "--import", "tsx", "src/server.ts"], {
+      stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PORT: String(port), RUNS_ROOT: runsRoot, MODEL: "scripted" },
+    });
+    child.stdout!.on("data", (chunk) => output.push(String(chunk)));
+    await waitFor(() => output.join("").includes(base));
+  }
+  async function shutDown() {
+    if (child && child.exitCode === null && child.signalCode === null) {
+      const exited = new Promise((resolve) => child!.once("exit", resolve));
+      child.kill();
+      await exited;
+    }
+  }
+  try {
+    await boot();
+    assert.equal((await send("/api/stop")).status, 202);
+    await shutDown();
+    await boot();
+    const status = await fetch(base + "/api/status").then(r => r.json());
+    assert.equal(status.emergencyStop, true);
+    for (const [path, body, method] of [
+      ["/api/start", { task: "find a matching set", pairing: true }],
+      ["/api/follow-up", { message: "find matching leggings", pairing: true }],
+      ["/api/suggest/add", { confirmOverBudget: true }],
+      ["/api/cart/remove", { runName: "2026-01-01T00-00-00-000Z" }],
+      ["/api/switch", {}], ["/api/recheck", {}], ["/api/start-over", {}],
+      ["/api/preferences", {}], ["/api/key", {}], ["/api/key/test", {}],
+      ["/api/key", {}, "DELETE"], ["/api/message", { message: "unlock" }],
+    ] as const) {
+      const response = await send(path, body, method);
+      assert.equal(response.status, 423, path);
+      assert.match((await response.json()).reason, /press Unlock first/);
+    }
+    const audit = await fetch(base + "/api/audit.jsonl");
+    assert.equal(audit.status, 200);
+    assert.equal(await audit.text(), "");
+    assert.deepEqual(await readdir(runsRoot), ["STOP"]);
+    for (const command of ["demo", "live-test", "live-test-ds", "demo-real", "live-test-real"]) {
+      const cli = spawn(process.execPath, ["--import", "./tests/fixtures/offline-demo-shop.mjs", "--import", "tsx", "src/cli.ts", command], {
+        env: { ...process.env, RUNS_ROOT: runsRoot }, stdio: ["ignore", "ignore", "pipe"],
+      });
+      let error = "";
+      cli.stderr.on("data", chunk => { error += chunk; });
+      const code = await new Promise(resolve => cli.once("close", resolve));
+      assert.equal(code, 1, command);
+      assert.match(error, /press Unlock first/, command);
+    }
+    assert.deepEqual(await readdir(runsRoot), ["STOP"]);
+    assert.equal((await send("/api/unlock")).status, 200);
+    assert.equal((await fetch(base + "/api/status").then(r => r.json())).emergencyStop, false);
+  } finally {
+    await shutDown();
+    await rm(runsRoot, { recursive: true, force: true });
+  }
+});
+
 test("POST /api/unlock resumes the stopped run with its original task context", async () => {
   const port = await freePort();
   const runsRoot = await mkdtemp(join(tmpdir(), "concierge-unlock-"));
@@ -34,7 +100,7 @@ test("POST /api/unlock resumes the stopped run with its original task context", 
   };
   delete env.DEEPSEEK_API_KEY; delete env.MODEL_API_KEY; delete env.MODEL_PROTOCOL; delete env.MODEL_BASE_URL; delete env.MODEL_NAME;
 
-  const child = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], { cwd: process.cwd(), env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, ["--import", "./tests/fixtures/offline-demo-shop.mjs", "--import", "tsx", "src/server.ts"], { cwd: process.cwd(), env, stdio: ["ignore", "pipe", "pipe"] });
   const output: string[] = [];
   child.stdout.on("data", (chunk) => output.push(String(chunk)));
   child.stderr.on("data", (chunk) => output.push(String(chunk)));
@@ -45,7 +111,8 @@ test("POST /api/unlock resumes the stopped run with its original task context", 
 
     const unlocked = await fetch(`${base}/api/unlock`, { method: "POST", headers: localHeaders, body: "{}" });
     assert.equal(unlocked.status, 202);
-    assert.equal((await unlocked.json()).accepted, true);
+    const resumed = await unlocked.json();
+    assert.equal(resumed.accepted, true);
 
     // The first thing a resumed run does is the forced verify_cart, recorded in the run's audit log before any
     // shop call: that entry proves the unlock actually restarted the run, not just rewrote state.json.
@@ -54,7 +121,13 @@ test("POST /api/unlock resumes the stopped run with its original task context", 
       return newest !== undefined && (await auditEntries(join(runsRoot, newest))).some((entry) => entry.action === "verify_cart" && String(entry.reason).startsWith("After unlocking"));
     });
 
-    const status = await fetch(`${base}/api/status`).then((response) => response.json() as Promise<any>);
+    // The audit entry may precede a readable checkpoint. Wait for the resumed run to finish writing.
+    const readStatus = () => fetch(`${base}/api/status`).then((response) => response.json() as Promise<any>);
+    await waitFor(async () => {
+      const status = await readStatus();
+      return status.runDir === resumed.runDir && !status.running && Boolean(status.state);
+    });
+    const status = await readStatus();
     assert.equal(status.state.taskContext, "long sports socks");
 
     const newest = await latestRunDir(runsRoot);

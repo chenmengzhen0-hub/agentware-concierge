@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { checkStopSignal } from "../stop.ts";
 import type { Action } from "../actions.ts";
 import type { AdapterResult, CartLine, CartRef, ExpectedCartLine, Product, SiteAdapter, VerifyResult } from "./types.ts";
 
@@ -11,19 +12,21 @@ export class MockShopAdapter implements SiteAdapter {
   id = "mockshop";
   channelLabel = "Mock shop";
   private cartId?: string;
+  private expectedLines?: ExpectedCartLine[];
   private checkoutUrl?: string;
   private test?: TestOptions;
   private fetcher: Fetcher;
   expectedLine?: ExpectedCartLine;
 
-  constructor(fetcher: Fetcher = fetch) { this.fetcher = fetcher; }
-  cartRef(): CartRef { return { cartId: this.cartId, expectedLine: this.expectedLine }; }
-  restoreCart(ref: CartRef): void { this.cartId = ref.cartId; this.expectedLine = ref.expectedLine; }
+  constructor(fetcher: Fetcher = fetch, private strictCartEdits = false) { this.fetcher = fetcher; }
+  cartRef(): CartRef { return { cartId: this.cartId, expectedLine: this.expectedLine, expectedLines: this.expectedLines }; }
+  restoreCart(ref: CartRef): void { this.cartId = ref.cartId; this.expectedLine = ref.expectedLine; this.expectedLines = ref.expectedLines; }
   static forTest(options: TestOptions): MockShopAdapter {
     // Test adapters must never reach the network; npm test has to pass offline.
     const adapter = new MockShopAdapter(async () => { throw new Error("offline test adapter: network disabled"); }); adapter.test = options; adapter.expectedLine = options.expectedLine; return adapter; }
 
   private async graphql(query: string, variables: Record<string, unknown>, signal?: AbortSignal): Promise<any> {
+    checkStopSignal(signal);
     this.test?.onRequest?.(API);
     const response = await this.fetcher(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ query, variables }), signal });
     if (!response.ok) throw new Error(`mock.shop HTTP ${response.status}`);
@@ -66,11 +69,25 @@ export class MockShopAdapter implements SiteAdapter {
     if (this.test) return [...(this.test.cartLines ?? [])];
     if (!this.cartId) return [];
     const data = await this.graphql(`query Cart($id:ID!){cart(id:$id){lines(first:50){nodes{id quantity merchandise{... on ProductVariant{id product{id} price{amount currencyCode}}}}}}}`, { id: this.cartId }, signal);
-    return (data.cart?.lines.nodes ?? []).map((n: any) => ({ lineId: n.id, productId: n.merchandise.product.id, variantId: n.merchandise.id, quantity: n.quantity, unitPrice: Number(n.merchandise.price.amount), currency: n.merchandise.price.currencyCode }));
+    return this.cartLines(data.cart);
+  }
+  private cartLines(cart: any): CartLine[] {
+    const lines = cart?.lines?.nodes;
+    if (!Array.isArray(lines)) throw new Error("The demo shop did not return the cart items.");
+    return lines.map((n: any) => ({ lineId: n.id, productId: n.merchandise.product.id, variantId: n.merchandise.id, quantity: n.quantity, unitPrice: Number(n.merchandise.price.amount), currency: n.merchandise.price.currencyCode }));
+  }
+  private expectedCart(): ExpectedCartLine[] {
+    return this.expectedLines ?? (this.expectedLine ? [this.expectedLine] : []);
+  }
+  private matchesCart(lines: CartLine[]): boolean {
+    const expected = this.expectedCart();
+    return lines.length === expected.length && expected.every(e => lines.some(l =>
+      l.variantId === e.variantId && l.quantity === e.quantity && l.unitPrice === e.unitPrice && l.currency === e.currency));
   }
   async removeLines(ids: string[], signal?: AbortSignal): Promise<void> {
     if (this.test) { this.test.cartLines = (this.test.cartLines ?? []).filter((line) => !ids.includes(line.lineId)); return; }
-    await this.graphql(`mutation Remove($cartId:ID!,$lineIds:[ID!]!){cartLinesRemove(cartId:$cartId,lineIds:$lineIds){userErrors{message}}}`, { cartId: this.cartId, lineIds: ids }, signal);
+    const data = await this.graphql(`mutation Remove($cartId:ID!,$lineIds:[ID!]!){cartLinesRemove(cartId:$cartId,lineIds:$lineIds){userErrors{message}}}`, { cartId: this.cartId, lineIds: ids }, signal);
+    if (data?.cartLinesRemove?.userErrors?.length) throw new Error("The demo shop could not remove that item.");
   }
   async verifyCart(expected: ExpectedCartLine, signal?: AbortSignal): Promise<VerifyResult> {
     const lines = await this.readCart(signal); const line = lines.find((l) => l.productId === expected.productId) ?? lines[0];
@@ -91,6 +108,12 @@ export class MockShopAdapter implements SiteAdapter {
   async prepareCheckout(signal?: AbortSignal): Promise<{ checkoutUrl: string }> {
     if (this.test) return { checkoutUrl: this.test.checkoutUrl ?? "https://checkout.mock.shop/test" };
     if (!this.cartId) throw new Error("Cart has not been created");
+    if (this.strictCartEdits) {
+      const data = await this.graphql(`query CartCheckout($id:ID!){cart(id:$id){checkoutUrl lines(first:50){nodes{id quantity merchandise{... on ProductVariant{id product{id} price{amount currencyCode}}}}}}}`, { id: this.cartId }, signal);
+      const lines = this.cartLines(data.cart);
+      if (!lines.length || !this.matchesCart(lines) || !data.cart.checkoutUrl) throw new Error("The cart changed before checkout. No link was handed off.");
+      return { checkoutUrl: data.cart.checkoutUrl };
+    }
     const data = await this.graphql(`query CartCheckout($id:ID!){cart(id:$id){checkoutUrl}}`, { id: this.cartId }, signal);
     return { checkoutUrl: data.cart.checkoutUrl };
   }
@@ -100,9 +123,39 @@ export class MockShopAdapter implements SiteAdapter {
       case "inspect": { const product = await this.inspect(action.productId, signal); return { summary: `Inspected ${product.title}`, data: product, apiCalls: 1, estimatedUsd: 0 }; }
       case "read_reviews": { const reviews = await this.readReviews(action.productId); return { summary: "Read fixed demo reviews", data: reviews, apiCalls: 0, estimatedUsd: 0 }; }
       case "compare": return { summary: `Compared ${action.productIds.length} candidates locally`, data: action.productIds, apiCalls: 0, estimatedUsd: 0 };
-      case "add_cart": { const neededCreate = !this.cartId && !this.test; markMutationSent?.(); await this.addToCart(action, signal); return { summary: `Added variant ${action.variantId} to cart`, data: action, apiCalls: neededCreate ? 2 : 1, estimatedUsd: 0 }; }
-      case "remove_cart": { markMutationSent?.(); await this.removeLines(action.lineIds, signal); return { summary: `Removed ${action.lineIds.length} lines from cart`, data: action.lineIds, apiCalls: this.test ? 0 : 1, estimatedUsd: 0 }; }
-      case "verify_cart": { if (!this.expectedLine) return { summary: "Cart is empty and verified", data: { matches: true, lines: [] }, apiCalls: this.test ? 0 : 1, estimatedUsd: 0 }; const verified = await this.verifyAndRepair(this.expectedLine, signal, markMutationSent); return { summary: verified.matches ? "Cart matches strict verification" : "Cart still differs after two checks", data: verified, apiCalls: this.test ? 0 : verified.attempts + (verified.repaired ? 2 : 0), estimatedUsd: 0 }; }
+      case "add_cart": {
+        const neededCreate = !this.cartId && !this.test;
+        const checked = this.strictCartEdits && !neededCreate;
+        const expected = this.expectedCart();
+        if (checked && !this.matchesCart(await this.readCart(signal))) throw new Error("Your cart changed. Re-check it before adding another item.");
+        markMutationSent?.(); await this.addToCart(action, signal);
+        const { productId, variantId, quantity, unitPrice, currency } = action;
+        this.expectedLines = this.strictCartEdits ? [...expected, { productId, variantId, quantity, unitPrice, currency }] : undefined;
+        return { summary: `Added variant ${action.variantId} to cart`, data: action, apiCalls: neededCreate || checked ? 2 : 1, estimatedUsd: 0 };
+      }
+      case "remove_cart": {
+        let ids = action.lineIds;
+        if (action.variantIds) {
+          const lines = await this.readCart(signal);
+          if (this.strictCartEdits && !this.matchesCart(lines)) throw new Error("Your cart changed. Re-check it before removing an item.");
+          ids = lines.filter(l => action.variantIds!.includes(l.variantId)).map(l => l.lineId);
+          if (ids.length !== action.variantIds.length) throw new Error("That cart item changed. Re-check your cart.");
+          const remaining = lines.filter(l => !ids.includes(l.lineId));
+          markMutationSent?.(); await this.removeLines(ids, signal);
+          this.expectedLines = remaining.map(({ productId, variantId, quantity, unitPrice, currency }) => ({ productId, variantId, quantity, unitPrice, currency }));
+          this.expectedLine = this.expectedLines[0];
+        } else {
+          markMutationSent?.(); await this.removeLines(ids, signal);
+        }
+        return { summary: "Removed the selected item from the cart", apiCalls: this.test ? 0 : action.variantIds ? 2 : 1, estimatedUsd: 0 };
+      }
+      case "verify_cart": {
+        if (this.strictCartEdits || this.expectedLines || !this.expectedLine) {
+          const lines = await this.readCart(signal), matches = this.matchesCart(lines);
+          return { summary: matches ? lines.length ? "Cart matches strict verification" : "Cart is empty and verified" : "Cart does not match", data: { matches, lines }, apiCalls: this.test ? 0 : 1, estimatedUsd: 0 };
+        }
+        const verified = await this.verifyAndRepair(this.expectedLine, signal, markMutationSent); return { summary: verified.matches ? "Cart matches strict verification" : "Cart still differs after two checks", data: verified, apiCalls: this.test ? 0 : verified.attempts + (verified.repaired ? 2 : 0), estimatedUsd: 0 };
+      }
       case "prepare_checkout": { const handoff = await this.prepareCheckout(signal); return { summary: "Obtained checkout link for the person (not opened)", data: handoff, apiCalls: this.test ? 0 : 1, estimatedUsd: 0 }; }
       case "stop": return { summary: action.reason, apiCalls: 0, estimatedUsd: 0 };
       case "flag_data_issue": throw new Error("flag_data_issue is local-only and must not be sent to the store adapter");

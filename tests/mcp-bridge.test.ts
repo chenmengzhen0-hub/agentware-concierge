@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { McpBridgePlanner, feedbackToResult, mcpActionToolNames } from "../src/mcp-bridge.ts";
+import { McpBridgePlanner, feedbackToResult, mcpActionToolNames, statusMarkdown } from "../src/mcp-bridge.ts";
 import { openAiTools } from "../src/tools.ts";
+import { setStop } from "../src/stop.ts";
 import type { Action } from "../src/actions.ts";
 import type { AdapterResult, CartLine, CartRef, ExpectedCartLine, Product, SiteAdapter, VerifyResult } from "../src/adapters/types.ts";
 
@@ -80,12 +81,12 @@ test("full mock.shop flow reaches waiting_for_human with a handoff link", async 
 
   const fbCheckout = await bridge.submit(checkout);
   assert.equal(fbCheckout.gate, "allow");
-  const checkoutUrl = (fbCheckout.result?.data as { checkoutUrl?: string } | undefined)?.checkoutUrl;
-  assert.ok(checkoutUrl);
-
   const status = bridge.status();
   assert.equal(status.state?.status, "waiting_for_human");
-  assert.equal(status.state?.checkoutUrl, checkoutUrl);
+  assert.match(feedbackToResult(fbCheckout).text, /local console/);
+  const handoff = JSON.parse(await readFile(join(status.runDir!, "HANDOFF.local.json"), "utf8"));
+  assert.equal(handoff.checkoutUrl, "https://checkout.mock.shop/test");
+  assert.ok(!JSON.stringify([fbCheckout, status, statusMarkdown(status)]).includes(handoff.checkoutUrl));
 });
 
 test("an over-budget add_cart is denied with isError and a non-empty reason", async () => {
@@ -123,6 +124,21 @@ test("after stop, the next add_cart is rejected", async () => {
   assert.equal(fbAdd.gate, "deny");
   assert.ok(fbAdd.reason.length > 0);
   assert.equal(feedbackToResult(fbAdd).isError, true);
+});
+
+test("human STOP refuses MCP cart and handoff tools without opening an adapter", async () => {
+  const root = await mkdtemp(join(tmpdir(), "concierge-mcp-locked-"));
+  let opens = 0;
+  const bridge = new McpBridgePlanner({ runsRoot: root, adapter: () => { opens++; return new FakeShop(); } });
+  await setStop(root);
+  for (const action of [addCart(), checkout, search, inspect]) {
+    const feedback = await bridge.submit(action);
+    assert.equal(feedback.gate, "stop");
+    assert.match(feedback.reason, /press Unlock first/);
+    assert.equal(feedbackToResult(feedback).isError, true);
+  }
+  assert.equal(opens, 0);
+  assert.equal(bridge.status().running, false);
 });
 
 test("the timeline records entry=mcp for bridge-driven runs", async () => {

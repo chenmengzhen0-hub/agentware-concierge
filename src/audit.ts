@@ -4,7 +4,8 @@ import type { StepCost } from "./cost.ts";
 import { loadPricing } from "./pricing.ts";
 import type { DataIssue } from "./runner.ts";
 
-export interface AuditEntry { timestamp: string; step: number; channel: string; entry?: "mcp"; action: string; params: unknown; reason: string; gate: string; adapterSummary: string; stepCost: StepCost; cumulativeCost: StepCost }
+export interface AuditProduct { id: string; title: string; variants?: Array<{ id: string; title: string }> }
+export interface AuditEntry { timestamp: string; step: number; channel: string; entry?: "mcp"; action: string; params: unknown; reason: string; gate: string; adapterSummary: string; result?: AuditProduct | AuditProduct[]; stepCost: StepCost; cumulativeCost: StepCost }
 export async function appendAudit(runDir: string, entry: AuditEntry): Promise<void> { await mkdir(runDir, { recursive: true }); await appendFile(`${runDir}/audit.jsonl`, `${JSON.stringify(redactSecrets(entry))}\n`, "utf8"); }
 export async function writeState(runDir: string, state: unknown): Promise<void> { await mkdir(runDir, { recursive: true }); await writeFile(`${runDir}/state.json`, `${JSON.stringify(redactSecrets(state), null, 2)}\n`, "utf8"); }
 export async function writeStopReport(runDir: string, report: { step: number; reason: string; hardline?: string; completed: string[]; cart: CartLine[]; uncertain: string[]; dataIssues?: DataIssue[]; dataCheck?: string; latencyMs?: number; cost?: StepCost }): Promise<void> {

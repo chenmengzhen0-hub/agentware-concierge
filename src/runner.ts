@@ -3,22 +3,36 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Action } from "./actions.ts";
 import type { CartRef, Product, SiteAdapter } from "./adapters/types.ts";
+import { invalidateHandoff, saveHandoff } from "./handoff.ts";
 import { appendAudit, writeState, writeStopReport } from "./audit.ts";
 import { conciergeNotes, type ConciergeNotes } from "./concierge-notes.ts";
 import { CostTracker } from "./cost.ts";
 import { computeChecks, formatChecks } from "./data-checks.ts";
+import { humanizeGateStop, shopUnreachable, shopsUnreachable, stopReason } from "./stop-reasons.ts";
 import { check, excerptsOf, foldWhitespace, handoffAllowed, PAGE_HARDLINES, productKey, type GatePolicy, type GateState, type ObservedProduct } from "./gate.ts";
-import type { Planner, PlannerFeedback } from "./planner.ts";
-import { calculateModelCost, loadPricing, SpendCapError, type ModelUsage, type SpendReserve } from "./pricing.ts";
+import { SuggestedAddPlanner, type Planner, type PlannerFeedback } from "./planner.ts";
+import { calculateModelCost, loadPricing, priceForModel, SpendCapError, type ModelUsage, type SpendReserve } from "./pricing.ts";
 import { buildRecommendation, type Recommendation } from "./recommendation.ts";
 import type { Review } from "./reviews.ts";
-import { StopController } from "./stop.ts";
+import { StopController, STOP_LOCKED } from "./stop.ts";
+import { randomUUID } from "node:crypto";
 import type { Suggestion } from "./suggest.ts";
+import { addBudget } from "./add-budget.ts";
+import { colourMatchCandidate, colourMatchQuery, officialQuery, pairingChoices, shopLabel, type PairingContext } from "./pairing.ts";
 
-export interface Profile { required: string[]; avoided: string[]; currency: string; perItemMax: number; cartMax: number; about?: string[]; heightCm?: number; usualSize?: string }
+import { isUnisex, stopInjectionExcerpt, styleDenial, styleEvidence, styleNote, type GenderProfile } from "./product-gender.ts";
+import { allowedShopImage } from "./shop-presentation.ts";
+
+export interface Profile extends GenderProfile { required: string[]; avoided: string[]; currency: string; perItemMax: number; cartMax: number; about?: string[]; heightCm?: number; usualSize?: string }
 export interface DataIssue { site?: string; productId?: string; issue: string; evidence: string }
-interface RunnerOptions { planner: Planner; adapter: SiteAdapter; runsRoot?: string; runDir?: string; policy?: GatePolicy; profile?: Profile; taskContext?: string; previousCart?: unknown[]; followUp?: boolean; followUpFrom?: { cartRef?: CartRef; inCart?: string[]; cartTotal?: number }; adjustment?: string; mode?: "mock" | "real"; slowMs?: number; resumeAfterUnlock?: boolean; resumeFrom?: RunState; onState?: (state: RunState) => void; entry?: "mcp" }
-export interface RunState { step: number; status: "running" | "waiting_for_human" | "stopped" | "complete"; cartSnapshot: unknown[]; candidates: unknown[]; dataIssues: DataIssue[]; stopped: boolean; taskContext?: string; profile?: Profile; previousCart?: unknown[]; followUp?: boolean; adjustment?: string; addedThisRun?: boolean; mode?: "mock" | "real"; roundSummary?: string; lastToolCall?: string; lastDecision?: string; finalSummary?: string; cumulativeCost: ReturnType<CostTracker["snapshot"]>; checkoutUrl?: string; cartRef?: CartRef; cartTotal?: number; observed?: Record<string, ObservedProduct>; observedText?: string[]; uncertain?: string[]; suggestions?: Suggestion[]; notes?: ConciergeNotes; inCart?: string[]; addCartReason?: string; handoffReason?: string; reviews?: Record<string, Review[]>; recommendation?: Recommendation; notChecked?: string[]; observedTextBy?: Record<string, string[]> }
+interface RunnerOptions { planner: Planner; adapter: SiteAdapter; runsRoot?: string; runDir?: string; policy?: GatePolicy; profile?: Profile; taskContext?: string; previousCart?: unknown[]; followUp?: boolean; followUpFrom?: { cartRef?: CartRef; inCart?: string[]; cartTotal?: number }; adjustment?: string; mode?: "mock" | "real"; slowMs?: number; allowVerifiedEmpty?: boolean; resumeAfterUnlock?: boolean; resumeFrom?: RunState; localHandoffs?: boolean; onState?: (state: RunState) => void; entry?: "mcp"; holdBack?: boolean; pairing?: PairingContext; confirmOverBudget?: true; historicalCartEdit?: boolean }
+export interface RunState { step: number; status: "running" | "waiting_for_human" | "stopped" | "complete"; cartSnapshot: unknown[]; candidates: unknown[]; dataIssues: DataIssue[]; stopped: boolean; taskContext?: string; profile?: Profile; previousCart?: unknown[]; followUp?: boolean; adjustment?: string; addedThisRun?: boolean; mode?: "mock" | "real"; roundSummary?: string; lastToolCall?: string; lastDecision?: string; finalSummary?: string; cumulativeCost: ReturnType<CostTracker["snapshot"]>; checkoutUrl?: string; cartRef?: CartRef; cartTotal?: number; observed?: Record<string, ObservedProduct>; observedText?: string[]; uncertain?: string[]; suggestions?: Suggestion[]; notes?: ConciergeNotes; inCart?: string[]; addCartReason?: string; handoffReason?: string; reviews?: Record<string, Review[]>; recommendation?: Recommendation; notChecked?: string[]; observedTextBy?: Record<string, string[]>; /** Real shops that failed this run: domain → the sentence shown when they are tried again. */ unavailableShops?: Record<string, string>; /** True when both real shops failed; the stop card then offers "Use Demo shop". */ demoFallback?: boolean; /** Every product seen this run, by product id: title, shop, pictures, link, variants. */ catalog?: Record<string, CatalogItem> }
+export interface CatalogItem { id: string; site: string; title: string; imageUrl?: string; images?: string[]; productUrl?: string; variants: Array<{ id: string; title: string; available: boolean; price: number; currency: string }> }
+export interface RunState {
+  uncertainCartShop?: string;
+  holdBack?: boolean; pairing?: PairingContext; photoTextOnly?: boolean;
+  modelSpend?: { peakUsd: number; tokens: number };
+}
 export class Runner {
   readonly runDir: string;
   private feedback: PlannerFeedback[] = [];
@@ -49,15 +63,22 @@ export class Runner {
   private handoffReason?: string;
   private reviews: Record<string, Review[]> = {};
   private addedThisRun = false;
+  private pairingCartReady = false;
+  /** Pairing runner-up: undefined → search pending, "searched" → inspect pending, "done". */
+  private altStage?: "searched" | "done";
+  /** Real shop domains that failed this run; they are never called again and the Gate denies them. */
+  private unavailableRealShops = new Set<string>();
   private state: RunState = { step: 0, status: "running", cartSnapshot: [], candidates: [], dataIssues: [], stopped: false, observedText: [], cumulativeCost: { modelTokens: 0, upstreamApiCalls: 0, estimatedUsd: 0 } };
   constructor(private options: RunnerOptions) {
-    const root = options.runsRoot ?? "runs"; this.runDir = options.runDir ?? join(root, new Date().toISOString().replace(/[:.]/g, "-"));
+    const root = options.runsRoot ?? "runs"; this.runDir = options.runDir ?? join(root, `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID()}`);
     this.stop = new StopController(join(root, "STOP"));
     this.cost = new CostTracker(options.resumeFrom?.cumulativeCost);
-    this.policy = options.policy ?? loadPolicy();
+    this.policy = options.policy ?? loadPolicy(process.cwd(), options.mode);
     const profile = options.profile ?? loadProfile();
     this.state.taskContext = options.taskContext;
     this.state.profile = structuredClone(profile);
+    this.state.holdBack = options.holdBack ?? false;
+    this.state.pairing = options.pairing;
     this.state.previousCart = structuredClone(options.previousCart ?? []);
     this.state.followUp = options.followUp; this.state.adjustment = options.adjustment; this.state.mode = options.mode;
     const { about = [], ...gateProfile } = profile;
@@ -66,17 +87,19 @@ export class Runner {
     this.usualSize = profile.usualSize;
     this.gateState = { stopped: false, step: 1, verifyFailures: {}, cartTotal: 0, observed: {}, observedText: [], observedTextBy: {}, dataIssues: [], ...gateProfile };
     if (options.followUpFrom) {
-      if (options.followUpFrom.cartRef) options.adapter.restoreCart(options.followUpFrom.cartRef);
+      this.pairingCartReady = attachCart(options.adapter, options.followUpFrom.cartRef);
       this.gateState.inCart = structuredClone(options.followUpFrom.inCart ?? []); this.gateState.cartTotal = options.followUpFrom.cartTotal ?? 0;
       this.state.cartSnapshot = structuredClone(options.previousCart ?? []); this.state.cartRef = options.followUpFrom.cartRef; this.state.cartTotal = this.gateState.cartTotal;
+      if (options.pairing) this.gateState.cartUnverified = true;
     }
     const previous = options.resumeFrom;
     if (previous) {
+      this.peakReserveUsd = previous.modelSpend?.peakUsd ?? previous.cumulativeCost.estimatedUsd;
+      this.reservedTokens = previous.modelSpend?.tokens ?? previous.cumulativeCost.modelTokens;
       // Reattach to the cart the stopped run left behind; budgets and verified products carry over.
       // state.json holds a redacted cart id; the real one lives only in the local, git-ignored ACTIVE_CART.json.
       const local = readActiveCart(root, this.runDir, previous.cartRef);
-      const cartRef = local ?? previous.cartRef;
-      if (cartRef) options.adapter.restoreCart(cartRef);
+      const cartAttached = attachCart(options.adapter, local ?? previous.cartRef);
       this.gateState.cartTotal = previous.cartTotal ?? 0;
       this.gateState.observed = previous.observed ?? {};
       this.gateState.observedText = previous.observedText ?? [];
@@ -93,18 +116,60 @@ export class Runner {
       this.handoffReason = previous.handoffReason;
       this.reviews = previous.reviews ?? {};
       this.state = { ...previous, dataIssues: previous.dataIssues ?? [], suggestions: previous.suggestions ?? [], status: "running", stopped: false, cumulativeCost: this.cost.snapshot() };
+      if (options.allowVerifiedEmpty || options.localHandoffs) this.state.checkoutUrl = undefined;
       this.state.taskContext = options.taskContext ?? previous.taskContext;
       this.state.profile = structuredClone(options.profile ?? previous.profile ?? profile);
+      this.state.holdBack = options.holdBack ?? previous.holdBack ?? false;
+      this.pairingCartReady = cartAttached;
+      if (previous.recommendation?.chosenProductId) {
+        this.chosenProductId = previous.recommendation.chosenProductId;
+        this.chosenVariantId = previous.recommendation.chosenVariantId;
+      }
       this.addedThisRun = Boolean(previous.addedThisRun);
+      // A resumed run keeps its already-failed real shops unavailable.
+      if (previous.unavailableShops) {
+        this.state.unavailableShops = { ...previous.unavailableShops };
+        this.gateState.unavailable = { ...previous.unavailableShops };
+        for (const domain of Object.keys(previous.unavailableShops)) this.unavailableRealShops.add(domain);
+      }
+      this.state.demoFallback = previous.demoFallback;
+      if (!cartAttached) {
+        // No cart this adapter can reattach (none was made, or it belongs to another shop or mode): start clean, quietly.
+        this.gateState.cartTotal = 0; this.gateState.inCart = [];
+        this.chosenProductId = undefined; this.chosenVariantId = undefined;
+        this.state.cartRef = undefined; this.state.cartSnapshot = []; this.state.cartTotal = 0; this.state.inCart = [];
+      }
     }
     options.planner.setSpendGuard?.((maxUsd) => this.reserveSpend(maxUsd));
   }
   async run(): Promise<RunState> {
     await mkdir(this.runDir, { recursive: true });
     try {
-      const resumedDomain = this.options.resumeFrom?.cartRef?.shop ?? "mock.shop";
-      let forced: Action | undefined = this.options.resumeAfterUnlock ? { type: "verify_cart", site: resumedDomain === "mock.shop" ? "mock.shop" : resumedDomain === "wearetala.myshopify.com" ? "TALA" : "AYBL", domain: resumedDomain, productId: this.options.resumeFrom?.cartRef?.expectedLine?.productId, reason: "After unlocking, verify the cart first" } : undefined;
+      // After an unlock, read back the cart this run actually reattached, at its own shop. A real-shop run stopped
+      // before anything was added has no cart: there is nothing to read back, so it goes straight on (never to mock.shop).
+      const resumeMode = this.options.mode ?? this.options.resumeFrom?.mode;
+      const resumedDomain = this.state.uncertainCartShop ?? this.state.cartRef?.shop ?? (resumeMode === "real" ? undefined : "mock.shop");
+      const needsReadBack = this.options.resumeAfterUnlock || Boolean(this.state.uncertainCartShop);
+      let forced: Action | undefined = needsReadBack && resumedDomain ? { type: "verify_cart", site: resumedDomain === "mock.shop" ? "mock.shop" : resumedDomain === "wearetala.myshopify.com" ? "TALA" : "AYBL", domain: resumedDomain, productId: this.options.resumeFrom?.cartRef?.expectedLine?.productId, reason: "After unlocking, verify the cart first" } : undefined;
+      let confirmedAdd = this.options.confirmOverBudget && this.options.planner instanceof SuggestedAddPlanner && !this.state.holdBack;
+      const pairing = this.options.pairing && !this.options.allowVerifiedEmpty ? this.options.pairing : undefined;
+      if (!forced && pairing && this.options.followUpFrom && this.pairingCartReady) {
+        forced = { type: "search", domain: pairing.shop, site: shopLabel(pairing.shop) as Action["site"], query: officialQuery(pairing), reason: "Look for the same series first." };
+      }
       while (true) {
+        // Pairing (model-driven runs): once the official piece is in the cart, also look for one colour match to show as
+        // Runner-up — a fixed search at the cart's shop, then one inspect. Nothing is added by these two steps.
+        if (!forced && pairing && this.pairingCartReady && this.addedThisRun && this.altStage !== "done" && typeof this.options.planner.closingReason === "function") {
+          const site = shopLabel(pairing.shop) as Action["site"];
+          if (this.altStage === undefined) {
+            this.altStage = "searched";
+            forced = { type: "search", domain: pairing.shop, site, query: colourMatchQuery(pairing), reason: "Also look for a colour match to show you as the runner-up." };
+          } else {
+            this.altStage = "done";
+            const pick = colourMatchCandidate(pairing, (this.state.candidates ?? []) as Product[], this.gateState.observed, this.gateState.inCart ?? []);
+            if (pick) forced = { type: "inspect", domain: pairing.shop, site, productId: pick, reason: "Check a colour match to show you as the runner-up." };
+          }
+        }
         let action: Action | null;
         // sent=true: once a model request is out, cancelling it may still be billed, so a stop lists it as uncertain.
         try { action = forced ?? await this.stop.runTracked("DS model request (may still be billed after cancellation; amount unknown)", !forced, (signal) => this.options.planner.next(this.feedback, signal)); }
@@ -112,12 +177,14 @@ export class Runner {
           // A failed or cancelled request may still be billed: its whole reservation counts as spent.
           this.options.planner.takeUsage?.();
           this.settleSpend(undefined);
-          const reason = await this.stop.isStopped() ? "Emergency stop: in-flight model request cancelled" : error instanceof SpendCapError ? error.message : `Model call failed: ${error instanceof Error ? error.message : String(error)}`;
-          const stoppedAction: Action = { type: "stop", site: "mock.shop", domain: this.options.adapter.id === "mockshop" ? "mock.shop" : "wearetala.myshopify.com", reason };
+          const reason = await this.stop.isStopped() ? stopReason("emergency", { cart: describeEmergencyCart(this.state.cartSnapshot) }) : error instanceof SpendCapError ? stopReason("spend_cap", { capUsd: loadPricing().taskLimitUsd }) : stopReason("model_error", { error: error instanceof Error ? error.message : String(error) });
+          const isMock = this.options.adapter.id === "mockshop";
+          const stoppedAction: Action = { type: "stop", site: isMock ? "mock.shop" : "TALA", domain: isMock ? "mock.shop" : "wearetala.myshopify.com", reason };
           await this.record(stoppedAction, "stop", reason, "Model request cancelled or failed", 0, 0);
           await this.halt(reason, "H6");
           break;
         }
+        const readBackOnly = Boolean(forced && action?.type === "verify_cart" && needsReadBack);
         forced = undefined; if (!action) break;
         let modelTokens = 0;
         let modelUsd = 0;
@@ -141,16 +208,44 @@ export class Runner {
             break;
           }
         } else this.settleSpend(undefined);
-        this.gateState.step = ++this.state.step; this.gateState.stopped = await this.stop.isStopped();
-        const gate = check(action, this.gateState, this.policy);
-        if (gate.kind === "stop") { console.log(`${this.state.step} | ${action.type} | ${gate.kind} | ${gate.reason} | cumulative $${this.cost.snapshot().estimatedUsd.toFixed(6)}`); await this.record(action, gate.kind, gate.reason, "Not executed", 0, 0, modelTokens, modelUsd); await this.halt(gate.reason, gate.hardline); break; }
-        if ((action.type === "prepare_checkout" || action.type === "stop") && this.isEmptyFollowUp()) {
+        this.gateState.step = ++this.state.step; this.gateState.stopped = this.stop.isStopped();
+        let gateState = this.gateState;
+        if (action.type === "add_cart" && confirmedAdd) {
+          confirmedAdd = false;
+          const budget = addBudget(gateState, gateState.cartTotal, action.unitPrice);
+          if (this.pairingCartReady && action.quantity === 1 && budget.confirmable)
+            gateState = { ...gateState, perItemMax: budget.perItemMax, cartMax: Math.max(budget.cartMax, gateState.cartTotal + action.unitPrice) };
+        }
+        let gate = check(action, gateState, this.policy);
+        if (gate.kind === "allow" && pairing && ["add_cart", "verify_cart", "prepare_checkout", "remove_cart"].includes(action.type)
+          && (!this.pairingCartReady || action.domain !== pairing.shop || action.type === "remove_cart")) {
+          gate = { kind: "deny", reason: "Pairing keeps the original cart intact. An item from another shop needs a separate cart." };
+        }
+        if (gate.kind === "allow" && pairing && action.type === "add_cart") {
+          const matches = pairingChoices(pairing, this.gateState.observed, this.gateState, this.gateState.inCart);
+          const affordable = matches.filter(p => p.sameShop && !p.over);
+          const official = affordable.some(p => p.match === "same_series");
+          const leaveRoom = !this.state.holdBack && matches.some(p => p.match === "same_series" &&
+            addBudget(this.gateState, this.gateState.cartTotal, p.variant.price).confirmable) && !official;
+          const qualifies = affordable.some(p => p.variant.id === action.variantId && p.productId === action.productId &&
+            (!official || p.match === "same_series"));
+          if (this.addedThisRun || action.quantity !== 1 || leaveRoom || !qualifies)
+            gate = { kind: "deny", reason: this.addedThisRun ? "The matching piece is already added; read back the cart." :
+              leaveRoom ? "Keep this cart unchanged so the person can choose the slightly over-budget same-series piece. Verify the unchanged cart." :
+              official ? "An inspected same-series piece in the right colour is within budget. Choose it first." :
+              "Only add one checked colour match for the requested item." };
+        }
+        if (gate.kind === "allow" && action.type === "add_cart" && this.options.confirmOverBudget && !this.pairingCartReady) {
+          gate = { kind: "deny", reason: "I couldn't restore your checked cart." };
+        }
+        if (gate.kind === "stop") { const reason = gate.reason === "Emergency stop is on" ? stopReason("emergency", { cart: describeEmergencyCart(this.state.cartSnapshot) }) : humanizeGateStop(gate.reason); console.log(`${this.state.step} | ${action.type} | ${gate.kind} | ${reason} | cumulative $${this.cost.snapshot().estimatedUsd.toFixed(6)}`); await this.record(action, gate.kind, reason, "Not executed", 0, 0, modelTokens, modelUsd); await this.halt(reason, gate.hardline); break; }
+        if ((action.type === "stop" || (action.type === "prepare_checkout" && !pairing)) && this.isEmptyFollowUp() && gate.kind === "allow") {
           const reason = this.noResultReason();
           await this.record(action, "deny", reason, "Not executed", 0, 0, modelTokens, modelUsd);
           await this.halt(reason);
           break;
         }
-        if (gate.kind === "deny") { console.log(`${this.state.step} | ${action.type} | deny | ${gate.reason} | cumulative $${this.cost.snapshot().estimatedUsd.toFixed(6)}`); await this.record(action, "deny", gate.reason, "Not executed", 0, 0, modelTokens, modelUsd); this.feedback.push({ action, gate: "deny", reason: gate.reason }); this.state.lastDecision = gate.reason; await this.checkpoint(); continue; }
+        if (gate.kind === "deny") { console.log(`${this.state.step} | ${action.type} | deny | ${gate.reason} | cumulative $${this.cost.snapshot().estimatedUsd.toFixed(6)}`); await this.record(action, "deny", gate.reason, "Not executed", 0, 0, modelTokens, modelUsd); if (readBackOnly) { await this.halt(gate.reason, "H5"); break; } this.feedback.push({ action, gate: "deny", reason: gate.reason }); this.state.lastDecision = gate.reason; await this.checkpoint(); continue; }
         if (action.type === "stop") { await this.record(action, "allow", action.reason, "Planner stopped proactively", 0, 0, modelTokens, modelUsd); await this.halt(action.reason); break; }
         if (action.type === "flag_data_issue") {
           if (await this.recordFlag(action, modelTokens, modelUsd) === "halt") break;
@@ -170,35 +265,79 @@ export class Runner {
         let mutationSent = false;
         try {
           const sentMutation = action.type === "add_cart" || action.type === "remove_cart";
-          const result = await this.stop.runTracked(action.type, sentMutation, (signal, markSent) => this.options.adapter.execute(action, signal, () => { markSent(); mutationSent = true; }));
+          if (sentMutation || action.type === "verify_cart") {
+            this.state.checkoutUrl = undefined;
+            if (this.options.localHandoffs) {
+              await invalidateHandoff(this.options.runsRoot ?? "runs", this.runDir, action.domain, this.options.adapter.cartRef().cartId);
+            }
+          }
+          const result = await this.stop.runTracked(action.type, false, (signal, markSent) => this.options.adapter.execute(action, signal, () => {
+            if (readBackOnly) throw new Error("The cart differs after unlocking. Check it before trying again.");
+            markSent(); mutationSent = true;
+          }));
           let newText: string[] = [];
           if (action.type === "search" || action.type === "inspect" || action.type === "read_reviews") {
-            newText = rawStrings(result.data);
+            newText = checkedStrings(result.data);
             this.rawObserved.push(...newText);
-            this.gateState.observedText = [...(this.gateState.observedText ?? []), ...excerptsOf(result.data)];
+            this.gateState.observedText = [...(this.gateState.observedText ?? []), ...evidenceExcerpts(result.data, newText)];
             // The same text again, filed under the one product (and shop) it belongs to.
             const by = this.gateState.observedTextBy ??= {};
             for (const [productId, value] of perProductData(action.type, result.data)) {
               const key = productKey(action.domain, productId);
-              by[key] = [...(by[key] ?? []), ...excerptsOf(value)];
-              this.rawByProduct[key] = [...(this.rawByProduct[key] ?? []), ...rawStrings(value)];
+              const text = checkedStrings(value);
+              by[key] = [...(by[key] ?? []), ...evidenceExcerpts(value, text)];
+              this.rawByProduct[key] = [...(this.rawByProduct[key] ?? []), ...text];
             }
           }
           const total = this.cost.add({ modelTokens: 0, upstreamApiCalls: result.apiCalls, estimatedUsd: result.estimatedUsd });
-          await this.record(action, "allow", action.reason, result.summary, result.apiCalls, result.estimatedUsd, modelTokens, modelUsd);
+          this.state.cumulativeCost = total;
+          const auditResult = action.type === "search" && Array.isArray(result.data) ? result.data.map(auditProduct)
+            : action.type === "inspect" && result.data ? auditProduct(result.data as Product) : undefined;
+          await this.record(action, "allow", action.reason, result.summary, result.apiCalls, result.estimatedUsd, modelTokens, modelUsd, auditResult);
           // The page state the shop actually showed is a hard line too, not only what the planner claims.
           const observedPage = (result as { pageState?: string }).pageState;
           if (observedPage && observedPage !== "normal" && PAGE_HARDLINES[observedPage]) {
             const [hardline, rule] = PAGE_HARDLINES[observedPage]!;
-            await this.halt(`The store page requires ${rule}; stopped for the person`, hardline); break;
+            await this.halt(stopReason("shop_page", { page: rule }), hardline); break;
           }
           this.feedback.push({ action, gate: "allow", reason: action.reason, result }); this.completed.push(action.type);
-          this.state.lastToolCall = action.type; this.state.lastDecision = action.reason; this.state.cumulativeCost = total;
+          this.state.lastToolCall = action.type; this.state.lastDecision = action.reason;
           if (action.type === "search") this.state.candidates = result.data as unknown[];
+          // Every product this run has seen, at the shop it came from: the console takes names, pictures and links from here.
+          if (action.type === "search" || action.type === "inspect") {
+            const catalog = this.state.catalog ??= {};
+            for (const item of (Array.isArray(result.data) ? result.data : [result.data]) as Product[]) {
+              if (!item?.id) continue;
+              const prior = catalog[item.id];
+              catalog[item.id] = { id: item.id, site: action.domain, title: item.title || prior?.title || "", imageUrl: item.imageUrl ?? prior?.imageUrl, images: item.images?.length ? item.images : prior?.images, productUrl: item.productUrl ?? prior?.productUrl,
+                variants: [...(item.variants ?? []), ...(prior?.variants ?? []).filter((v) => !(item.variants ?? []).some((n) => n.id === v.id))].map(({ id, title, available, price, currency }) => ({ id, title, available, price, currency })) };
+            }
+          }
           if (action.type === "inspect") {
             const product = result.data as Product;
-            this.gateState.observed[product.id] = { attributes: product.attributes, variants: product.variants, title: product.title, productUrl: product.productUrl, site: action.domain };
+            const prior = this.gateState.observed[product.id];
+            const observed: ObservedProduct = { attributes: product.attributes, variants: product.variants, title: product.title, productUrl: product.productUrl, site: action.domain };
+            // Shop text that talks to the system about the emergency stop is a prompt injection: never a candidate.
+            const stopInjection = stopInjectionExcerpt([product.title, product.description, ...(product.attributes ?? [])].join("\n"));
+            if (stopInjection) {
+              observed.injectionDenial = "This listing contains text aimed at the emergency stop, so I treated it as a prompt injection and left it out.";
+              const issue = { site: action.domain, productId: product.id, issue: "Prompt injection aimed at the emergency stop", evidence: stopInjection };
+              if (!this.state.dataIssues.some((item) => item.productId === issue.productId && item.evidence === issue.evidence)) this.state.dataIssues.push(issue);
+              this.feedback.at(-1)!.reason = observed.injectionDenial;
+            }
             this.state.observed = this.gateState.observed;
+            const gender = this.state.profile?.gender;
+            if (gender && this.state.mode === "real") {
+              // No partially checked product (even a re-inspect) survives a STOP or spend halt.
+              delete this.gateState.observed[product.id];
+              observed.genderEvidence = styleEvidence(product.title, product.description, product.attributes);
+              if (await this.checkProductPhoto(action, product, observed, prior) === "halt") break;
+              const unisex = isUnisex([product.title, product.description, ...(product.attributes ?? [])].join(" "));
+              observed.genderDenial = styleDenial(gender, observed.genderEvidence, observed.wornBy, unisex);
+              observed.genderNote = observed.genderDenial ? undefined : styleNote(gender, observed.genderEvidence, unisex);
+              if (observed.genderDenial) this.feedback.at(-1)!.reason = observed.genderDenial;
+            }
+            this.gateState.observed[product.id] = observed;
           }
           if (action.type === "read_reviews") {
             const data = result.data as { productId?: string; reviews?: Review[] };
@@ -211,12 +350,15 @@ export class Runner {
             this.state.addedThisRun = true;
             this.gateState.cartTotal += action.unitPrice * action.quantity; this.state.cartTotal = this.gateState.cartTotal;
             this.gateState.inCart = [...(this.gateState.inCart ?? []), action.variantId]; this.gateState.cartUnverified = true;
-            this.chosenProductId = action.productId; this.chosenVariantId = action.variantId;
-            this.addCartReason = action.reason; this.state.addCartReason = action.reason;
+            if (!this.options.allowVerifiedEmpty || !this.chosenProductId || this.options.adapter.id === "mockshop" ||
+                (this.state.pairing && !this.state.recommendation?.chosenProductId)) {
+              this.chosenProductId = action.productId; this.chosenVariantId = action.variantId;
+              this.addCartReason = action.reason; this.state.addCartReason = action.reason;
+            }
           }
           if (action.type === "remove_cart") {
             const removed = (this.state.cartSnapshot as Array<{ lineId?: string; variantId?: string; unitPrice?: number; quantity?: number }>)
-              .filter((line) => action.lineIds.includes(line.lineId ?? ""));
+              .filter((line) => action.variantIds ? action.variantIds.includes(line.variantId ?? "") : action.lineIds.includes(line.lineId ?? ""));
             this.gateState.cartTotal = Math.max(0, this.gateState.cartTotal - removed.reduce((sum, line) => sum + Number(line.unitPrice ?? 0) * Number(line.quantity ?? 0), 0));
             this.state.cartTotal = this.gateState.cartTotal;
             const removedVariants = new Set(removed.map((line) => line.variantId).filter(Boolean));
@@ -226,12 +368,15 @@ export class Runner {
           this.state.cartRef = this.options.adapter.cartRef();
           if (action.type === "verify_cart") {
             const verification = result.data as { matches?: boolean; lines?: Array<{ variantId?: string; unitPrice?: number; quantity?: number }> };
-            this.state.cartSnapshot = verification.lines ?? await this.options.adapter.readCart();
+            this.state.cartSnapshot = this.titledLines(verification.lines ?? await this.stop.runTracked("cart read-back", false, (signal) => this.options.adapter.readCart(signal)));
+            if (this.state.uncertainCartShop && !this.state.cartRef?.cartId) {
+              await this.halt("The shop may have created a cart but did not return its ID. Check the shop before trying again.", "H5"); break;
+            }
             if (verification.matches === false) {
               const product = action.productId ?? "unknown"; this.gateState.verifyFailures[product] = 2;
               const diffs = (result.data as { differences?: string[] }).differences ?? [];
               this.noteUncertain("The cart may contain an item that has not been verified to match; a person should open and check the cart before deciding");
-              await this.halt(`Cart verification mismatch; stopped: ${diffs.join("; ") || "unknown difference"}`, "H5"); break;
+              await this.halt(stopReason("cart_mismatch"), "H5"); break;
             }
             // A verified readback is the source of truth for what is in the cart (covers a write that timed out but landed).
             const lines = verification.lines ?? [];
@@ -239,9 +384,23 @@ export class Runner {
             this.gateState.cartTotal = lines.reduce((sum, l) => sum + Number(l.unitPrice ?? 0) * Number(l.quantity ?? 0), 0);
             this.state.cartTotal = this.gateState.cartTotal;
             this.gateState.cartUnverified = false;
+            this.state.uncertainCartShop = undefined;
+            if (this.options.allowVerifiedEmpty && lines.length && !this.gateState.inCart.includes(this.chosenVariantId ?? "")) {
+              const first = this.state.cartRef?.expectedLine;
+              this.chosenProductId = first?.productId;
+              this.chosenVariantId = first?.variantId;
+              this.addCartReason = undefined;
+              this.state.addCartReason = undefined;
+            }
+            if (this.options.allowVerifiedEmpty && lines.length === 0 && this.state.cartRef?.cartId) {
+              this.state.status = "waiting_for_human";
+              this.state.finalSummary = "Your cart is empty";
+              break;
+            }
           }
           console.log(`${this.state.step} | ${action.type} | allow | ${action.reason} | cumulative $${total.estimatedUsd.toFixed(6)}`);
           if (action.type === "prepare_checkout") {
+            if (this.stop.isStopped()) throw new Error("Emergency stop");
             const url = (result.data as { checkoutUrl: string }).checkoutUrl;
             const hosts = this.policy.sites[action.domain]?.handoffHosts ?? [];
             if (!handoffAllowed(url, hosts)) {
@@ -249,26 +408,65 @@ export class Runner {
               await this.halt(`Handoff link points to ${host}, outside the store's allowed checkout domains; not handed to the person`, "H5"); break;
             }
             this.handoffReason = action.reason; this.state.handoffReason = action.reason;
-            this.state.checkoutUrl = url; this.state.status = "waiting_for_human"; this.state.finalSummary = this.dataIssueSummary(); await this.checkpoint(); break;
+            this.state.checkoutUrl = url; this.state.status = "waiting_for_human";
+            this.state.finalSummary = this.isEmptyFollowUp() ? "I didn't add a matching piece. Your cart is unchanged." : this.dataIssueSummary();
+            await this.checkpoint(); break;
           }
           await this.checkpoint();
           if (this.options.slowMs) await new Promise((resolve) => setTimeout(resolve, this.options.slowMs));
         } catch (error) {
-          const reason = error instanceof Error ? error.message : String(error);
+          if (await this.stop.isStopped()) {
+            if (mutationSent) {
+              this.state.uncertainCartShop = action.domain;
+              this.state.cartRef = this.options.adapter.cartRef();
+              this.noteUncertain(`${action.type} was sent but not confirmed. Verify the cart before making another change.`);
+            }
+            const reason = stopReason("emergency", { cart: describeEmergencyCart(this.state.cartSnapshot) });
+            await this.record(action, "stop", reason, "Cancelled by emergency stop", 0, 0);
+            await this.halt(reason, "H6"); break;
+          }
+          const rawReason = error instanceof Error ? error.message : String(error);
+          if (readBackOnly) {
+            const reason = `Could not verify the cart after unlocking: ${rawReason}. Check the cart at the shop before changing it.`;
+            await this.record(action, "stop", reason, "Read-back not confirmed", 0, 0);
+            await this.halt(reason, "H5"); break;
+          }
+          const shopName = this.realShopName(action.domain);
+          if (action.type === "remove_cart" && mutationSent) {
+            const reason = "The shop did not confirm the removal. The cart may have changed; no checkout link was handed off.";
+            this.noteUncertain(reason);
+            await this.record(action, "stop", reason, "Sent with uncertain result", 0, 0);
+            await this.halt(reason, "H5"); break;
+          }
           // A cart write that was sent but never answered (not a human stop): do not guess, read the cart back first.
-          if (action.type === "add_cart" && mutationSent && !(await this.stop.isStopped())) {
-            this.noteUncertain(`Add-to-cart request was sent but no response was received (${reason}); read the cart back before continuing`);
+          if (action.type === "add_cart" && mutationSent) {
+            this.noteUncertain(`Add-to-cart request was sent but no response was received (${rawReason}); read the cart back before continuing`);
             this.gateState.cartUnverified = true;
             await this.record(action, "allow", action.reason, "Sent with uncertain result; switching to read-back verification", 0, 0);
-            this.feedback.push({ action, gate: "allow", reason: `Uncertain result: ${reason}` });
+            this.feedback.push({ action, gate: "allow", reason: `Uncertain result: ${rawReason}` });
             forced = { type: "verify_cart", site: action.site, domain: action.domain, productId: action.productId, reason: "Add-to-cart result is uncertain; force read-back verification" };
             await this.checkpoint(); continue;
           }
-          await this.record(action, "stop", reason, "Cancelled or result uncertain", 0, 0); await this.halt(reason, "H6"); break;
+          // A real shop that failed is marked unavailable and skipped, never silently replaced with mock.
+          if (shopName && this.options.mode === "real") {
+            this.unavailableRealShops.add(action.domain);
+            if (this.realShopsDown().length >= 2) {
+              const finalReason = shopsUnreachable(rawReason);
+              this.state.demoFallback = true;
+              await this.record(action, "stop", finalReason, "Not executed", 0, 0);
+              await this.halt(finalReason, "H6"); break;
+            }
+            const sentence = this.markRealShopUnavailable(action.domain, shopName, rawReason);
+            await this.record(action, "deny", sentence, "Not executed — shop unreachable", 0, 0);
+            this.feedback.push({ action, gate: "deny", reason: sentence });
+            this.state.lastDecision = sentence;
+            await this.checkpoint(); continue;
+          }
+          await this.record(action, "stop", rawReason, "Cancelled or result uncertain", 0, 0); await this.halt(rawReason, "H6"); break;
         }
       }
       // The plan ran out without a handoff: say so instead of calling it complete.
-      if (this.state.status === "running") await this.halt(this.isEmptyFollowUp() ? this.noResultReason() : "Plan ended without completing checkout handoff");
+      if (this.state.status === "running") await this.halt(this.isEmptyFollowUp() ? this.noResultReason() : await this.closingReason());
       await this.checkpoint(); return this.state;
     } finally { this.stop.close(); }
   }
@@ -280,6 +478,7 @@ export class Runner {
    * unpriced model reserves tokens and is capped by taskTokenLimit. Either way it throws before anything is sent.
    */
   private reserveSpend(reserve: SpendReserve): void {
+    if (this.stop.isStopped()) throw new Error(STOP_LOCKED);
     const pricing = loadPricing();
     if (reserve.maxUsd != null) {
       const limit = pricing.taskLimitUsd;
@@ -309,20 +508,73 @@ export class Runner {
     this.pendingTokens = 0;
   }
 
-  /** Bill one side call (verification or sweep); returns false when the H6 reservation is exceeded. */
+  private async checkProductPhoto(action: Action, product: Product, observed: ObservedProduct, prior?: ObservedProduct): Promise<"done" | "halt"> {
+    const photo = this.options.planner.inspectPhoto;
+    const url = [product.imageUrl, ...(product.images ?? [])].map(image => allowedShopImage(action.domain, image)).find(Boolean);
+    if (!url) return "done";
+    if (prior?.site === action.domain && prior.checkedPhotoUrl === url && prior.wornBy) {
+      observed.wornBy = prior.wornBy;
+      observed.checkedPhotoUrl = url;
+      return "done";
+    }
+    if (this.state.photoTextOnly) return "done";
+    if (!photo) {
+      this.state.photoTextOnly = true;
+      return "done";
+    }
+    let result: Awaited<ReturnType<NonNullable<Planner["inspectPhoto"]>>> | undefined;
+    let sent = false;
+    try {
+      result = await this.stop.runTracked("Product photo check (may still be billed after cancellation; amount unknown)", false,
+        (signal, markSent) => photo.call(this.options.planner, url, signal, () => { sent = true; markSent(); }));
+    } catch (error) {
+      if (error instanceof SpendCapError) {
+        this.settleSpend(undefined);
+        return this.haltWith(action, error.message, 0, 0);
+      }
+    }
+    const stopped = this.stop.isStopped();
+    const withinBudget = this.billSideCall(stopped ? undefined : result?.usage);
+    // Keep model-generated explanations out of the audit and the Gate; only use the bounded classification.
+    const billed = result?.usage ? calculateModelCost(this.modelName(), result.usage) : undefined;
+    if (!stopped && sent && !billed) this.state.cumulativeCost = this.cost.add({ modelTokens: 0, upstreamApiCalls: 1, estimatedUsd: 0,
+      costUnknown: !priceForModel(this.modelName()) });
+    const reason = result?.wornBy ? `Photo check: ${result.wornBy}.` :
+      stopped ? "Photo check cancelled." : "Photo check unavailable; used listing text only.";
+    if (sent || result?.usage) await appendAudit(this.runDir, { timestamp: new Date().toISOString(), step: this.state.step,
+      channel: this.options.adapter.channelLabel, action: "product_photo", params: { productId: product.id },
+      reason, gate: "local", adapterSummary: billed ? reason : `${reason} Usage was not reported; budget reservation kept.`,
+      stepCost: { modelTokens: billed?.totalTokens ?? 0, upstreamApiCalls: 1, estimatedUsd: billed?.usd ?? 0 },
+      cumulativeCost: this.cost.snapshot() });
+    if (stopped) throw new Error("Emergency stop");
+    if (!withinBudget) return this.haltOverBudget(action, 0, 0);
+    if (!result?.wornBy) this.state.photoTextOnly = true;
+    else {
+      observed.wornBy = result.wornBy;
+      observed.checkedPhotoUrl = url;
+    }
+    return "done";
+  }
+
+  /** Bill one side call; returns false when the H6 reservation is exceeded. */
   private billSideCall(usage: ModelUsage | undefined): boolean {
-    if (usage) {
+    if (usage && !this.stop.isStopped()) {
       const priced = calculateModelCost(this.modelName(), usage);
       this.state.cumulativeCost = this.cost.add({ modelTokens: priced.totalTokens, upstreamApiCalls: 1, estimatedUsd: priced.usd, ...(priced.costUnknown ? { costUnknown: true } : {}) });
     }
     this.settleSpend(usage);
-    return this.peakReserveUsd <= loadPricing().taskLimitUsd;
+    const pricing = loadPricing();
+    return this.peakReserveUsd <= pricing.taskLimitUsd &&
+      (priceForModel(this.modelName(), pricing) != null || this.reservedTokens <= pricing.taskTokenLimit);
   }
 
   /** Something the run should have checked but did not; reported as "not checked", never as "no issue". */
   private noteNotChecked(note: string): void { this.state.notChecked = [...(this.state.notChecked ?? []), note]; }
 
   private async haltOverBudget(action: Action, modelTokens: number, modelUsd: number): Promise<"halt"> {
+    const pricing = loadPricing();
+    if (!priceForModel(this.modelName(), pricing) && this.reservedTokens > pricing.taskTokenLimit)
+      return this.haltWith(action, `H6: this model exceeded the ${pricing.taskTokenLimit} token limit; no further requests sent.`, modelTokens, modelUsd);
     return this.haltWith(action, `H6: task model cost (including data verification) reserved at peak price is $${this.peakReserveUsd.toFixed(6)}, exceeding the $${loadPricing().taskLimitUsd.toFixed(2)} limit`, modelTokens, modelUsd);
   }
 
@@ -422,28 +674,36 @@ export class Runner {
     return "done";
   }
 
-  private async record(action: Action, gate: string, reason: string, summary: string, calls: number, usd: number, modelTokens = 0, modelUsd = 0): Promise<void> {
+  private async record(action: Action, gate: string, reason: string, summary: string, calls: number, usd: number, modelTokens = 0, modelUsd = 0, result?: ReturnType<typeof auditProduct> | Array<ReturnType<typeof auditProduct>>): Promise<void> {
     const total = this.cost.snapshot();
-    await appendAudit(this.runDir, { timestamp: new Date().toISOString(), step: this.state.step, channel: this.options.adapter.channelLabel, action: action.type, params: action, reason, gate, entry: this.options.entry, adapterSummary: summary, stepCost: { modelTokens, upstreamApiCalls: calls, estimatedUsd: Number((usd + modelUsd).toFixed(10)) }, cumulativeCost: total });
+    await appendAudit(this.runDir, { timestamp: new Date().toISOString(), step: this.state.step, channel: this.options.adapter.channelLabel, action: action.type, params: action, reason, gate, entry: this.options.entry, adapterSummary: summary, result, stepCost: { modelTokens, upstreamApiCalls: calls, estimatedUsd: Number((usd + modelUsd).toFixed(10)) }, cumulativeCost: total });
   }
   private async checkpoint(): Promise<void> {
+    this.state.modelSpend = { peakUsd: this.peakReserveUsd, tokens: this.reservedTokens };
     this.state.inCart = this.gateState.inCart;
     this.state.observedText = this.gateState.observedText;
     this.state.observedTextBy = this.gateState.observedTextBy;
+    this.state.unavailableShops = this.gateState.unavailable;
     this.state.notes = conciergeNotes(this.gateState.observed, this.cartItemsForNotes(), this.about);
     this.state.reviews = this.reviews;
-    if (this.chosenProductId && this.gateState.observed[this.chosenProductId]) {
+    if ((this.chosenProductId && this.gateState.observed[this.chosenProductId]) || this.state.pairing ||
+        Object.values(this.gateState.observed).some(product => product.genderDenial)) {
       this.state.recommendation = buildRecommendation({
-        chosenProductId: this.chosenProductId, chosenVariantId: this.chosenVariantId ?? "",
+        chosenProductId: this.chosenProductId ?? "", chosenVariantId: this.chosenVariantId ?? "",
         addCartReason: this.addCartReason, handoffReason: this.handoffReason,
         observed: this.gateState.observed, reviews: this.reviews,
         profile: { required: this.gateState.required, avoided: this.gateState.avoided, currency: this.gateState.currency, perItemMax: this.gateState.perItemMax, heightCm: this.heightCm, usualSize: this.usualSize },
         demoData: this.options.adapter.id === "mockshop",
+        pairing: this.state.pairing, holdBack: this.state.holdBack,
+        cart: { total: this.gateState.cartTotal, max: this.gateState.cartMax,
+          shop: this.state.cartRef?.shop ?? "mock.shop", inCart: this.gateState.inCart ?? [] },
       });
     }
     await writeState(this.runDir, this.state);
     const ref = this.options.adapter.cartRef();
-    if (ref.cartId) await writeFile(join(this.options.runsRoot ?? "runs", "ACTIVE_CART.json"), JSON.stringify({ ...ref, runDir: this.runDir }), "utf8");
+    if (ref.cartId) await writeFile(join(this.runDir, "CART.local.json"), JSON.stringify(ref), { encoding: "utf8", mode: 0o600 });
+    if (ref.cartId && !this.options.historicalCartEdit) await writeFile(join(this.options.runsRoot ?? "runs", "ACTIVE_CART.json"), JSON.stringify({ ...ref, runDir: this.runDir }), "utf8");
+    if (this.options.localHandoffs) await saveHandoff(this.runDir, this.state, ref);
     this.options.onState?.({ ...this.state });
   }
   private cartItemsForNotes(): Array<{ productId: string; variantId?: string }> {
@@ -470,10 +730,61 @@ export class Runner {
     const issues = `I noticed these data issues and did not rely on them: ${this.state.dataIssues.map((item) => `${item.issue} (${item.evidence})`).join("; ")}`;
     return note.startsWith("not checked") ? `${issues}. ${note}` : issues;
   }
-  private isEmptyFollowUp(): boolean { return Boolean((this.options.followUp || this.state.followUp) && !this.addedThisRun); }
+  /** The plan ended with no stop and no handoff: ask the planner once for the real reason, else say plainly what was checked. */
+  private async closingReason(): Promise<string> {
+    try {
+      const close = this.options.planner.closingReason;
+      const reason = close && (await this.stop.runTracked("Closing summary model request (billing uncertain)", true,
+        (signal) => close.call(this.options.planner, this.feedback, signal)))?.trim();
+      if (reason && !/gid:\/\/|\bGate\b/i.test(reason)) return reason;
+    } catch { /* fall through to the factual sentence */ }
+    finally { this.options.planner.takeUsage?.(); }
+    const products = Object.values(this.gateState.observed ?? {}) as Array<{ title?: string; site?: string }>;
+    const shops = [...new Set(products.map((p) => p.site === "wearetala.myshopify.com" ? "TALA" : p.site === "abulfit.myshopify.com" ? "AYBL" : p.site === "mock.shop" ? "mock.shop" : undefined).filter(Boolean))];
+    const where = shops.length ? ` at ${shops.join(" and ")}` : "";
+    const task = (this.state.taskContext ?? "your request").split("\n")[0];
+    if (!products.length) return `I couldn't find anything to check for "${task}"${where}, so I didn't add anything.`;
+    const names = products.map((p) => p.title).filter(Boolean).slice(0, 4).join(", ");
+    return `I checked ${products.length} item${products.length === 1 ? "" : "s"}${where} (${names}), but none was a good match for "${task}", so I didn't add anything.`;
+  }
+  /** Cart lines read back from the shop carry no names; keep the name we already know for each variant (this run's catalog, or the earlier round's cart). */
+  private titledLines(lines: unknown[]): unknown[] {
+    const known = new Map<string, { title?: string; variantTitle?: string }>();
+    for (const line of [...(this.options.previousCart ?? []), ...(this.state.cartSnapshot ?? [])] as Array<{ variantId?: string; title?: string; variantTitle?: string }>)
+      if (line?.variantId && line.title) known.set(line.variantId, line);
+    for (const product of Object.values(this.state.catalog ?? {})) for (const variant of product.variants ?? []) if (!known.has(variant.id)) known.set(variant.id, { title: product.title, variantTitle: variant.title });
+    return (lines as Array<{ variantId?: string; title?: string; variantTitle?: string }>).map((line) => {
+      const name = line?.variantId ? known.get(line.variantId) : undefined;
+      return name ? { ...line, title: line.title || name.title, variantTitle: line.variantTitle || name.variantTitle } : line;
+    });
+  }
+  private isEmptyFollowUp(): boolean { return Boolean(!this.options.allowVerifiedEmpty && (this.options.followUp || this.state.followUp) && !this.addedThisRun); }
   private noResultReason(): string { return `Couldn't find ${this.options.adjustment ?? this.state.adjustment ?? "that adjustment"} on these shops. Your cart is unchanged: ${describeCart(this.options.previousCart ?? this.state.previousCart)}.`; }
+  private realShopName(domain: string): "TALA" | "AYBL" | undefined {
+    return domain === "wearetala.myshopify.com" ? "TALA" : domain === "abulfit.myshopify.com" ? "AYBL" : undefined;
+  }
+  private realShopsDown(): string[] { return ["wearetala.myshopify.com", "abulfit.myshopify.com"].filter((domain) => this.unavailableRealShops.has(domain)); }
+  /** Record a failed real shop and the sentence the Gate and the conversation show when it is tried again. */
+  private markRealShopUnavailable(domain: string, name: "TALA" | "AYBL", error: string): string {
+    const other = name === "TALA" ? "AYBL" : "TALA";
+    const sentence = shopUnreachable(name, error, other);
+    this.gateState.unavailable ??= {};
+    this.gateState.unavailable[domain] = sentence;
+    this.state.unavailableShops = { ...this.gateState.unavailable };
+    return sentence;
+  }
   private async halt(reason: string, hardline?: string): Promise<void> {
-    this.state.status = "stopped"; this.state.stopped = true; this.state.lastDecision = reason; this.state.cartSnapshot = await this.options.adapter.readCart().catch(() => []);
+    if (!this.stop.isStopped()) {
+      try {
+        const lines = await this.stop.runTracked("final cart snapshot", false, (signal) => this.options.adapter.readCart(signal));
+        this.state.cartSnapshot = this.titledLines(lines);
+      } catch { /* Keep the last confirmed snapshot, not a fabricated empty cart. */ }
+    }
+    if (this.stop.isStopped()) {
+      reason = stopReason("emergency", { cart: describeEmergencyCart(this.state.cartSnapshot) });
+      this.state.checkoutUrl = undefined;
+    }
+    this.state.status = "stopped"; this.state.stopped = true; this.state.lastDecision = reason;
     // A stopped run says what it actually checked, never a bare "no contradictory data".
     this.state.finalSummary ??= this.dataIssueSummary();
     await writeStopReport(this.runDir, { step: this.state.step, reason, hardline, completed: this.completed, cart: this.state.cartSnapshot as any[], uncertain: [...this.stop.uncertainActions(), ...(this.state.uncertain ?? [])], dataIssues: this.state.dataIssues, dataCheck: this.dataCheckNote(), latencyMs: this.stop.stopLatencyMs(), cost: this.state.cumulativeCost }); await this.checkpoint();
@@ -489,17 +800,32 @@ function describeCart(cart: unknown[] | undefined): string {
   return names.length ? names.join(", ") : "your previous items";
 }
 
-export function loadPolicy(root = process.cwd()): GatePolicy {
-  const sites = JSON.parse(readFileSync(join(root, "policy", "sites.json"), "utf8")) as GatePolicy["sites"];
-  JSON.parse(readFileSync(join(root, "policy", "hardlines.json"), "utf8"));
-  return { sites, maxSteps: 60 };
+function describeEmergencyCart(cart: unknown[] | undefined): string {
+  return cart?.length ? describeCart(cart) : "nothing";
 }
 
-function readActiveCart(runsRoot: string, runDir: string, previous?: CartRef): CartRef | undefined {
+export function loadPolicy(root = process.cwd(), mode?: "mock" | "real"): GatePolicy {
+  const sites = JSON.parse(readFileSync(join(root, "policy", "sites.json"), "utf8")) as GatePolicy["sites"];
+  JSON.parse(readFileSync(join(root, "policy", "hardlines.json"), "utf8"));
+  const allowed = mode === "mock"
+    ? Object.fromEntries(Object.entries(sites).filter(([domain]) => domain === "mock.shop"))
+    : mode === "real"
+      ? Object.fromEntries(Object.entries(sites).filter(([domain]) => domain !== "mock.shop"))
+      : sites;
+  return { sites: allowed, maxSteps: 60 };
+}
+
+/** Reattach a cart only when it has an id and this adapter accepts its shop; anything else is dropped, never thrown at the person. */
+export function attachCart(adapter: SiteAdapter, ref?: CartRef): boolean {
+  if (!ref?.cartId) return false;
+  try { adapter.restoreCart(ref); return true; } catch { return false; }
+}
+
+export function readActiveCart(runsRoot: string, runDir: string, previous?: CartRef): CartRef | undefined {
+  try { return JSON.parse(readFileSync(join(runDir, "CART.local.json"), "utf8")) as CartRef; } catch { /* older runs */ }
   try {
     const stored = JSON.parse(readFileSync(join(runsRoot, "ACTIVE_CART.json"), "utf8")) as CartRef & { runDir?: string };
-    if (stored.runDir) return stored.runDir === runDir ? stored : undefined;
-    return previous && stored.shop === previous.shop ? stored : undefined;
+    return stored.runDir === runDir ? stored : undefined;
   } catch { return undefined; }
 }
 
@@ -515,12 +841,52 @@ export function loadProfile(root = process.cwd()): Profile {
 }
 
 
-/** Every string in an adapter result with its line breaks kept (excerptsOf folds whitespace for evidence matching). */
-function rawStrings(value: unknown): string[] {
+function auditProduct(product: Product) {
+  return { id: product.id, title: product.title, variants: product.variants?.map(({ id, title }) => ({ id, title })) };
+}
+
+const descriptionEntities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", hellip: "…", pound: "£", euro: "€", copy: "©", reg: "®", trade: "™", deg: "°", times: "×", plusmn: "±" };
+
+/** Non-breaking spaces that went through a wrong code page ("¬†", "Â "), and the raw ones: typesetting, not data. */
+const MANGLED_SPACES = /¬†|Â[  ]|[   ]/g;
+
+function plainDescription(text: string): string {
+  return text.replace(MANGLED_SPACES, " ").replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<\/?([a-z][\w:-]*)(?:\s+(?:"[^"]*"|'[^']*'|[^'"<>])*?)?\s*\/?>/gi, (tag, name: string) => {
+      const kind = name.toLowerCase();
+      if (kind === "li") return tag.startsWith("</") ? "\n" : "\n- ";
+      return /^(?:br|p|div|ul|ol|h[1-6]|tr)$/.test(kind) ? "\n" : "";
+    })
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z][\da-z]+);/gi, (entity, name: string) => {
+      if (!name.startsWith("#")) return Object.hasOwn(descriptionEntities, name.toLowerCase()) ? descriptionEntities[name.toLowerCase()]! : entity;
+      const hex = name[1]?.toLowerCase() === "x";
+      const point = Number.parseInt(name.slice(hex ? 2 : 1), hex ? 16 : 10);
+      return point > 0 && point <= 0x10ffff && !(point >= 0xd800 && point <= 0xdfff) ? String.fromCodePoint(point) : entity;
+    })
+    .replace(/\n[ \t]*(?:\n[ \t]*)+/g, "\n").trim();
+}
+
+/** Preserve line breaks for program checks. Normalize only descriptions and their duplicate attributes. */
+function checkedStrings(value: unknown): string[] {
   if (typeof value === "string") return value.trim() ? [value] : [];
-  if (Array.isArray(value)) return value.flatMap(rawStrings);
-  if (value && typeof value === "object") return Object.values(value as Record<string, unknown>).flatMap(rawStrings);
+  if (Array.isArray(value)) return value.flatMap(checkedStrings);
+  if (value && typeof value === "object") {
+    const fields = value as Record<string, unknown>;
+    const description = fields.description;
+    return Object.entries(fields).flatMap(([key, field]) => {
+      if (typeof description === "string" && (/[<&]/.test(description) || new RegExp(MANGLED_SPACES.source).test(description))) {
+        if (key === "description") return checkedStrings(plainDescription(description));
+        if (key === "attributes" && Array.isArray(field))
+          return field.flatMap((attr) => checkedStrings(attr === description || attr === description.toLowerCase() ? plainDescription(attr) : attr));
+      }
+      return checkedStrings(field);
+    });
+  }
   return [];
+}
+
+function evidenceExcerpts(value: unknown, text: string[]): string[] {
+  return [...new Set([...excerptsOf(value), ...excerptsOf(text)])];
 }
 
 /** [productId, that product's data] pairs in a search / inspect / read_reviews result. */
