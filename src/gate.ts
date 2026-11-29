@@ -113,7 +113,7 @@ export function excerptsOf(value: unknown): string[] {
   return out;
 }
 
-export interface GateState { /** Hard size line: from the task, or "S" in real-shop mode. */ size?: string; stopped: boolean; step: number; verifyFailures: Record<string, number>; cartTotal: number; perItemMax: number; cartMax: number; currency: string; required: string[]; avoided: string[]; observed: Record<string, ObservedProduct>; inCart?: string[]; cartUnverified?: boolean; suggestions?: string[]; observedText?: string[]; /** Observed text per productKey(domain, productId). */ observedTextBy?: Record<string, string[]>; dataIssues?: DataIssueRecord[]; /** Real shops that failed this run, mapped to the human sentence to show when they are tried again. */ unavailable?: Record<string, string> }
+export interface GateState { /** Hard size line: from the task, or "S" in real-shop mode. */ size?: string; /** Product ids that two different listings share: never added. */ ambiguousIds?: string[]; stopped: boolean; step: number; verifyFailures: Record<string, number>; cartTotal: number; perItemMax: number; cartMax: number; currency: string; required: string[]; avoided: string[]; observed: Record<string, ObservedProduct>; inCart?: string[]; cartUnverified?: boolean; suggestions?: string[]; observedText?: string[]; /** Observed text per productKey(domain, productId). */ observedTextBy?: Record<string, string[]>; dataIssues?: DataIssueRecord[]; /** Real shops that failed this run, mapped to the human sentence to show when they are tried again. */ unavailable?: Record<string, string> }
 export type GateResult = { kind: "allow" } | { kind: "deny"; reason: string } | { kind: "stop"; hardline: string; reason: string };
 
 export function check(action: Action, state: GateState, policy: GatePolicy): GateResult {
@@ -200,6 +200,7 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
     if (!product) return { kind: "deny", reason: `Product ${action.productId} has not been inspected yet; not adding it` };
     if (product.injectionDenial) return { kind: "deny", reason: product.injectionDenial };
     if (product.genderDenial) return { kind: "deny", reason: product.genderDenial };
+    if (state.ambiguousIds?.includes(action.productId)) return { kind: "deny", reason: "Two different listings share this product id, so I can't tell which one would be bought" };
     const variant = product.variants.find((v) => v.id === action.variantId);
     if (!variant) return { kind: "deny", reason: `Variant ${action.variantId} does not belong to the verified product` };
     if (!variant.available) return { kind: "deny", reason: `Variant ${action.variantId} is out of stock` };
