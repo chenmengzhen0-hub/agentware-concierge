@@ -59,12 +59,12 @@ export function suggestedSizes(task: string, heightCm?: number, weightKg?: numbe
 /** A recipient can supply their size, but never inherit the shopper's default. */
 export function taskSize(task: string, fallback?: string): Pick<Profile, "size" | "sizeClarification" | "sizeOptions"> {
   const category = shoppingCategory(task);
-  if (isSizeFree(category)) return { size: undefined, sizeClarification: undefined, sizeOptions: undefined };
+  if (isSizeFree(category)) return { size: undefined, sizeClarification: undefined };
   const numeric = usesNumericSizes(category)
     ? task.match(/\bsize\s*(\d+(?:\.\d+)?)\b|(?:^|[^\d.])(\d+(?:\.\d+)?)\s*码/i)
     : undefined;
   const size = numeric?.[1] ?? numeric?.[2] ?? sizeInTask(task);
-  if (size || !shopsForSomeoneElse(task)) return { size: size ?? fallback, sizeClarification: undefined, sizeOptions: undefined };
+  if (size || !shopsForSomeoneElse(task)) return { size: size ?? fallback, sizeClarification: undefined };
   const height = task.match(/(?:身高\s*[:：]?\s*(\d+(?:\.\d+)?))|(\d+(?:\.\d+)?)\s*cm\b/i);
   const weight = task.match(/(?:体重\s*[:：]?\s*(\d+(?:\.\d+)?)(?![\d.]|\s*(?:斤|lbs?\b)))|(\d+(?:\.\d+)?)\s*(?:kg\b|公斤)/i);
   const heightCm = height ? Number(height[1] ?? height[2]) : undefined;
@@ -72,7 +72,7 @@ export function taskSize(task: string, fallback?: string): Pick<Profile, "size" 
   const measurements = [heightCm !== undefined && `${heightCm} cm`, weightKg !== undefined && `${weightKg} kg`].filter(Boolean).join(", ");
   const base = `This is for someone else${measurements ? ` (${measurements})` : ""}, and you didn't give a size, so I didn't guess one.`;
   const suggestion = usesNumericSizes(category) ? undefined : suggestedSizes(task, heightCm, weightKg);
-  if (!suggestion) return { size: undefined, sizeOptions: undefined, sizeClarification: `${base} Tell me their size (${usesNumericSizes(category) ? "e.g. size 7" : "e.g. M or L"}) and I'll continue.` };
+  if (!suggestion) return { size: undefined, sizeClarification: `${base} Tell me their size (${usesNumericSizes(category) ? "e.g. size 7" : "e.g. M or L"}) and I'll continue.` };
   const sizes = suggestion.sizes.join(" or ");
   const range = suggestion.sizes.length > 1 ? ` It falls between two sizes, so I won't pick for you; for an oversized fit the smaller one is often enough.` : "";
   return { size: undefined, sizeOptions: [...suggestion.sizes],
@@ -94,6 +94,7 @@ export function taskProfile<T extends Profile>(task: string, base: T): T & { sof
   const styles = resolveStyles([...(base.styles ?? []), ...soft.flatMap(term => /^would rather avoid:/i.test(term) ? [] : stylesInText(term))], task);
   return { ...base, required: required.filter(term => !descriptive(term)), soft, styles,
     avoided: [...new Set([...base.avoided, ...taskTerms(task).avoided.filter(isMaterial)])],
+    sizeOptions: undefined, // never carried over from an earlier question
     ...taskSize(task, base.size),
     ...inferGender(task, [...base.required, ...(base.about ?? [])]),
     perItemMax: Number.isFinite(limit) ? Math.min(base.perItemMax, limit) : base.perItemMax };
