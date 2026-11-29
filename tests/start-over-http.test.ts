@@ -359,6 +359,113 @@ test("without a model key, Ask runs the demo flow on the Demo shop and never tou
   } finally { await fixture.close(); }
 });
 
+test("keyless Demo follows explicit categories, preferences and same-cart pairing", async () => {
+  const fixture = await startFixture({ DEMO_TASK_FIXTURE: "1" });
+  try {
+    const ask = async (task: string, extra = {}) => {
+      assert.equal((await post(fixture.base, "/api/start", { task, ...extra })).status, 202);
+      await waitFor(async () => !(await status(fixture.base)).running);
+      return status(fixture.base);
+    };
+    const pants = await ask("运动裤");
+    assert.deepEqual(pants.state.inCart, ["pants-s"]);
+    assert.equal(pants.state.status, "waiting_for_human");
+    assert.deepEqual(pants.timeline.map((step: any) => step.action),
+      ["search", "inspect", "read_reviews", "compare", "add_cart", "verify_cart", "prepare_checkout"]);
+    assert.deepEqual((await ask("卫衣")).state.inCart, ["hoodie-s"]);
+    assert.deepEqual((await ask("men's T-shirt")).state.inCart, ["mens-s"]);
+    assert.deepEqual((await ask("navy cotton hoodie, size M, under CAD 95, no polyester")).state.inCart, ["hoodie-m"]);
+    assert.deepEqual((await ask("hoodie, no black or navy")).state.cartSnapshot, []);
+    assert.match((await ask("牛仔裤")).stopReport.reason, /doesn't sell jeans/);
+    const missing = await ask("文胸");
+    assert.deepEqual(missing.state.cartSnapshot, []);
+    assert.equal(missing.state.status, "stopped");
+    assert.match(missing.stopReport.reason, /doesn't sell sports bras.*t-shirts, hoodies, sweatpants, slides/);
+    assert.deepEqual(missing.timeline.map((step: any) => step.action), ["stop"]);
+    const alex = JSON.parse(await readFile(join(process.cwd(), "fixtures", "demo-user.json"), "utf8"));
+    const first = await ask(alex.task, { useDemo: true });
+    assert.deepEqual(first.state.inCart, ["tee-s"]);
+    const pair = await ask("配套的裤子");
+    assert.equal(pair.state.pairing.category, "sweatpants");
+    assert.deepEqual(pair.state.profile.required, [], JSON.stringify(pair.state.profile));
+    assert.equal(pair.state.status, "waiting_for_human");
+    assert.deepEqual(pair.state.inCart, ["tee-s", "pants-s"], JSON.stringify(pair.timeline.map((step: any) => [step.action, step.gate, step.reason])));
+    assert.equal(pair.state.checkoutUrl, first.state.checkoutUrl);
+    const fresh = await ask(alex.task, { useDemo: true });
+    const implied = await ask("to go with this");
+    assert.deepEqual(fresh.state.inCart, ["tee-s"]);
+    assert.deepEqual(implied.state.inCart, ["tee-s", "pants-s"]);
+  } finally { await fixture.close(); }
+});
+
+test("Demo catalog tasks buy only matching items and explain unsupported requests", async () => {
+  const fixture = await startFixture({ DEMO_TASK_FIXTURE: "1" });
+  try {
+    const ask = async (task: string) => {
+      assert.equal((await post(fixture.base, "/api/start", { task })).status, 202);
+      await waitFor(async () => !(await status(fixture.base)).running);
+      return status(fixture.base);
+    };
+    for (const [task, variant] of [
+      ["leggings", "leggings-small"], ["羽绒服", "puffer-small"], ["puffer", "puffer-small"],
+      ["sneakers", "runners-4"], ["sneakers, size 5", "runners-5"],
+      ["a T-shirt under CAD 28", "workout-s"],
+      ["slides", "slides-4"], ["sweaters", "crewneck-s"], ["shorts", "shorts-s"],
+      ["hats", "beanie-green"], ["bags", "frontpack-green"], ["sunglasses", "sunnies-default title"],
+    ]) {
+      const result = await ask(task);
+      assert.equal(result.state.status, "waiting_for_human", task);
+      assert.deepEqual(result.state.inCart, [variant], task);
+    }
+    const socks = await ask("袜子");
+    assert.deepEqual(socks.timeline.map((step: any) => step.action), ["stop"]);
+    assert.deepEqual(socks.state.cartSnapshot, []);
+    assert.match(socks.stopReport.reason, /doesn't sell socks/);
+    assert.deepEqual(socks.stopReport.reason.split("It has: ")[1].split(".")[0].split(", ").sort(),
+      ["bags", "hats", "hoodies", "jackets", "leggings", "shorts", "slides", "sneakers",
+        "sunglasses", "sweatpants", "sweatshirts", "t-shirts"]);
+    const shoes = await ask("sneakers, size M");
+    assert.deepEqual(shoes.state.cartSnapshot, []);
+    assert.match(shoes.stopReport.reason, /Shoes use numeric sizes/);
+    const halfSize = await ask("sneakers, size 4.5");
+    assert.equal(halfSize.state.status, "stopped");
+    assert.deepEqual(halfSize.state.cartSnapshot, []);
+  } finally { await fixture.close(); }
+});
+
+for (const [name, task, reason, extraEnv] of [
+  ["sold out", "leggings, size L, under CAD 20", /has leggings, but every size is sold out right now.*it also has:.*hoodies.*add a model key/, { DEMO_LEGGINGS_SOLD_OUT: "1" }],
+  ["wrong size", "leggings, size L, under CAD 20", /none in size L/, {}],
+  ["over budget", "leggings, size M, under CAD 20", /cheapest.*CAD 46.*budget.*CAD 20/, {}],
+  ["material preference", "leggings, no nylon", /you avoid nylon/, {}],
+] as const) {
+  test(`Demo explains why it stopped: ${name}`, async () => {
+    const fixture = await startFixture({ DEMO_TASK_FIXTURE: "1", ...extraEnv });
+    try {
+      assert.equal((await post(fixture.base, "/api/start", { task })).status, 202);
+      await waitFor(async () => !(await status(fixture.base)).running);
+      const result = await status(fixture.base);
+      assert.equal(result.state.status, "stopped");
+      assert.match(result.stopReport.reason, reason);
+    } finally { await fixture.close(); }
+  });
+}
+
+test("the expanded Demo catalog does not change the original unfiltered candidate order or cart", async () => {
+  const fixture = await startFixture({ DEMO_TASK_FIXTURE: "1" });
+  try {
+    const alex = JSON.parse(await readFile(join(process.cwd(), "fixtures", "demo-user.json"), "utf8"));
+    for (const request of [{ task: "something casual" }, { task: alex.task, useDemo: true }]) {
+      assert.equal((await post(fixture.base, "/api/start", request)).status, 202);
+      await waitFor(async () => !(await status(fixture.base)).running);
+      const result = await status(fixture.base);
+      assert.deepEqual(result.timeline.filter((step: any) => step.action === "inspect").map((step: any) => step.params.productId),
+        ["tee", "tee-alt", "mens"]);
+      assert.deepEqual(result.state.inCart, ["tee-s"]);
+    }
+  } finally { await fixture.close(); }
+});
+
 test("Ask starts a clean run and Adjust starts a separate follow-up run", async () => {
   const fixture = await startFixture();
   try {

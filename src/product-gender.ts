@@ -38,7 +38,7 @@ export function styleEvidence(title: string, description: string, attributes: st
   return evidence;
 }
 
-export const isUnisex = (text: string) => /unisex/i.test(text);
+export const isUnisex = (text: string) => /\bunisex\b/i.test(text);
 
 /** Only explicit wording or the photo excludes; a unisex listing is never excluded. */
 export function styleDenial(gender: StyleGender, evidence: GenderEvidence[], wornBy?: WornBy, unisex = false): string | undefined {

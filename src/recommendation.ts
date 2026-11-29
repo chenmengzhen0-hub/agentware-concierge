@@ -260,6 +260,8 @@ export function buildRecommendation(input: RecommendationInput): Recommendation 
   const pairingNotes: string[] = [];
   if (match === "colour_match" && (!official || official.over))
     pairingNotes.push(pairingExplanation(pair, official?.over));
+  if (match === "category_match")
+    pairingNotes.push("I found a complementary piece in the Demo shop, but not an exact colour match.");
   const alternatives = choices.filter(p => p.productId !== input.chosenProductId && (!p.over ||
     (!input.holdBack && addBudget(profile, profile.cartMax - pair.remaining, p.variant.price).confirmable)));
   // A self-match is the first comparison card even if an over-budget official match is also shown.
@@ -269,7 +271,7 @@ export function buildRecommendation(input: RecommendationInput): Recommendation 
     if (seen.has(p.productId) || seen.size >= 2) return [];
     seen.add(p.productId);
     const price = budgetMoney(p.variant.currency, p.variant.price);
-    const kind = p.match === "same_series" ? "Same series and colour" : "Matches the colour";
+    const kind = p.match === "same_series" ? "Same series and colour" : p.match === "colour_match" ? "Matches the colour" : "Complementary piece";
     const separate = !p.sameShop ? `This is at another shop and needs a separate cart.` : "";
     const comparisonOnly = Boolean(input.holdBack && addBudget(profile, input.cart!.total, p.variant.price).over);
     if (separate && !pairingNotes.includes(separate)) pairingNotes.push(separate);

@@ -36,7 +36,7 @@ export class MockShopAdapter implements SiteAdapter {
   }
 
   async search(query: string, signal?: AbortSignal): Promise<Product[]> {
-    const data = await this.graphql(`query Search($query:String!){products(first:20,query:$query){nodes{id title description productType handle onlineStoreUrl featuredImage{url} variants(first:20){nodes{id title availableForSale price{amount currencyCode}}}}}}`, { query }, signal);
+    const data = await this.graphql(`query Search($query:String!){products(first:50,query:$query){nodes{id title description productType handle onlineStoreUrl featuredImage{url} variants(first:20){nodes{id title availableForSale price{amount currencyCode}}}}}}`, { query }, signal);
     const rating = await demoRating();
     return data.products.nodes.map((product: any) => ({ ...normalizeProduct(product), rating }));
   }

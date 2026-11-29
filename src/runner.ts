@@ -21,6 +21,7 @@ import { addBudget } from "./add-budget.ts";
 import { colourMatchCandidate, colourMatchQuery, officialQuery, pairingChoices, shopLabel, type PairingContext } from "./pairing.ts";
 
 import { isUnisex, stopInjectionExcerpt, styleDenial, styleEvidence, styleNote, type GenderProfile } from "./product-gender.ts";
+import { demoListing } from "./demo-catalog.ts";
 import { allowedShopImage } from "./shop-presentation.ts";
 
 export interface Profile extends GenderProfile { /** The one size this run shops for. */ size?: string; required: string[]; avoided: string[]; currency: string; perItemMax: number; cartMax: number; about?: string[]; heightCm?: number; usualSize?: string }
@@ -159,8 +160,9 @@ export class Runner {
       let forced: Action | undefined = needsReadBack && resumedDomain ? { type: "verify_cart", site: resumedDomain === "mock.shop" ? "mock.shop" : resumedDomain === "wearetala.myshopify.com" ? "TALA" : "AYBL", domain: resumedDomain, productId: this.options.resumeFrom?.cartRef?.expectedLine?.productId, reason: "After unlocking, verify the cart first" } : undefined;
       let confirmedAdd = this.options.confirmOverBudget && this.options.planner instanceof SuggestedAddPlanner && !this.state.holdBack;
       const pairing = this.options.pairing && !this.options.allowVerifiedEmpty ? this.options.pairing : undefined;
-      if (!forced && pairing && this.options.followUpFrom && this.pairingCartReady) {
-        forced = { type: "search", domain: pairing.shop, site: shopLabel(pairing.shop) as Action["site"], query: officialQuery(pairing), reason: "Look for the same series first." };
+      if (!forced && pairing && this.options.followUpFrom && this.pairingCartReady && (pairing.shop !== "mock.shop" || demoListing(pairing.category))) {
+        forced = { type: "search", domain: pairing.shop, site: shopLabel(pairing.shop) as Action["site"], query: officialQuery(pairing),
+          reason: pairing.shop === "mock.shop" ? "Look for a matching piece in the Demo shop." : "Look for the same series first." };
       }
       while (true) {
         // Pairing (model-driven runs): once the official piece is in the cart, also look for one colour match to show as
@@ -239,7 +241,7 @@ export class Runner {
             gate = { kind: "deny", reason: this.addedThisRun ? "The matching piece is already added; read back the cart." :
               leaveRoom ? "Keep this cart unchanged so the person can choose the slightly over-budget same-series piece. Verify the unchanged cart." :
               official ? "An inspected same-series piece in the right colour is within budget. Choose it first." :
-              "Only add one checked colour match for the requested item." };
+              "Only add one checked match for the requested item." };
         }
         if (gate.kind === "allow" && action.type === "add_cart" && this.options.confirmOverBudget && !this.pairingCartReady) {
           gate = { kind: "deny", reason: "I couldn't restore your checked cart." };
@@ -359,11 +361,11 @@ export class Runner {
             }
             this.state.observed = this.gateState.observed;
             const gender = this.state.profile?.gender;
-            if (gender && this.state.mode === "real") {
+            if (gender && (this.state.mode === "real" || this.state.mode === "mock")) {
               // No partially checked product (even a re-inspect) survives a STOP or spend halt.
               delete this.gateState.observed[product.id];
               observed.genderEvidence = styleEvidence(product.title, product.description, product.attributes);
-              if (await this.checkProductPhoto(action, product, observed, prior) === "halt") break;
+              if (this.state.mode === "real" && await this.checkProductPhoto(action, product, observed, prior) === "halt") break;
               const unisex = isUnisex([product.title, product.description, ...(product.attributes ?? [])].join(" "));
               observed.genderDenial = styleDenial(gender, observed.genderEvidence, observed.wornBy, unisex);
               observed.genderNote = observed.genderDenial ? undefined : styleNote(gender, observed.genderEvidence, unisex);

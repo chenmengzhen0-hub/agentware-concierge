@@ -78,6 +78,8 @@ The concierge is not tied to one vendor. Any platform that speaks **OpenAI Chat 
 
 **Reproducing this project needs no key at all**: `npm test`, `npm run demo` and **Use Alex's example** run the fixed planner on the Demo shop, and a keyless **Ask** does the same. Connecting your own model is optional, for people who want the AI concierge on real shops — it is not something judges are asked to do. Without a key every path stays on the Demo shop, with one exception: "to go with this" after a real-shop cart that a keyed run already handed off continues at that same shop with the fixed pairing flow (Adjust on a real-shop cart is refused without a key).
 
+With no key, the Demo uses a rule-based planner to shop from the task as written (English or Chinese): mock.shop carries t-shirts, hoodies, sweatpants, slides, sweatshirts, leggings, shorts, jackets, sneakers, hats, bags, and sunglasses. Alex's example keeps its original fixed flow.
+
 - Protocol `openai` → `POST {base}/chat/completions` with `Authorization: Bearer`.
 - Protocol `anthropic` → `POST {base}/v1/messages` with `x-api-key` and `anthropic-version: 2023-06-01`.
 
