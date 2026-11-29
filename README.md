@@ -211,7 +211,7 @@ The "no add-to-cart, view-link only" invariant is also covered by a unit test in
 | `src/model-planner.ts` | Protocol-based planner (`openai` / `anthropic`); `src/deepseek.ts` is its DeepSeek OpenAI preset wrapper |
 | `src/adapters/` | `mockshop.ts` (Storefront GraphQL), `shopmcp.ts` (TALA / AYBL via Shop MCP) |
 | `policy/` | Site allowlist, hard lines, model prices |
-| `traces/` | Real execution traces (redacted) |
+| `traces/` | Real execution traces (redacted). The demo video's runs are in `traces/video-main-run` and `traces/video-kill-switch-run` |
 | `AGENT.md`, `SAFETY.md` | Architecture and safety rules |
 
 Licence: MIT.
