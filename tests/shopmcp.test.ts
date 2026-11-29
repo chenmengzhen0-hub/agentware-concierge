@@ -5,6 +5,24 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ShopMcpAdapter, SHOP_MCP_ALLOWED_TOOLS } from "../src/adapters/shopmcp.ts";
 import { appendAudit, writeState, writeStopReport } from "../src/audit.ts";
+import { Runner } from "../src/runner.ts";
+import { RulePlanner } from "../src/rule-planner.ts";
+
+test("Runner omits Size from the official hats search while retaining shop and price filters", async () => {
+  const filters: any[] = [];
+  const adapter = new ShopMcpAdapter("TALA", "wearetala.myshopify.com", async (_url, init) => {
+    const request = JSON.parse(String(init?.body));
+    if (request.method === "tools/list") return Response.json({ result: { tools: [{ name: "search_catalog" }] } });
+    filters.push(request.params.arguments.catalog.filters);
+    return Response.json({ result: { structuredContent: { products: [] } } });
+  });
+  const task = "帽子";
+  const profile = { size: "S", required: [], avoided: [], currency: "GBP", perItemMax: 45, cartMax: 80 };
+  const planner = new RulePlanner({ shop: adapter, task, profile });
+  await new Runner({ planner, adapter, profile, mode: "real", taskContext: task,
+    runsRoot: await mkdtemp(join(tmpdir(), "concierge-hats-")) }).run();
+  assert.deepEqual(filters, [{ shops: ["wearetala.myshopify.com"], price: { max: 4500 } }]);
+});
 
 test("tools/list may advertise complete_checkout but the adapter can only call its explicit allowlist", async () => {
   const called: string[] = [];

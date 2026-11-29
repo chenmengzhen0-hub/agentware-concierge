@@ -5,13 +5,13 @@
  */
 
 import { candidateVerdict, hasTerm, sizeProblem, type ObservedProduct } from "./gate.ts";
-import { ecoEvidence, styleScore, withoutUnbackedEco } from "./styles.ts";
+import { descriptiveTasteScore, ecoEvidence, styleScore, withoutUnbackedEco } from "./styles.ts";
 import { requiredTermVerdict } from "./terms.ts";
 import { summariseReviews, type Review, type ReviewSummary } from "./reviews.ts";
 import { addBudget, budgetMoney } from "./add-budget.ts";
 import { pairingChoices, pairingExplanation, productMatch, type MatchKind, type PairingContext } from "./pairing.ts";
 import { styleDenial, styleEvidence, isUnisex } from "./product-gender.ts";
-import { shoppingCategory, usesNumericSizes } from "./knowledge/categories.ts";
+import { isDifferentAccessoryCategory, isSizeFree, shoppingCategory, usesNumericSizes } from "./knowledge/categories.ts";
 import { taskTerms, isMaterial, hasColour } from "./preferences.ts";
 import type { Product } from "./adapters/types.ts";
 import type { Profile } from "./runner.ts";
@@ -24,18 +24,20 @@ export function candidateRanking(task: string, profile: Profile & { soft?: strin
   type Variant = Product["variants"][number];
   const fitsSize = (variant: Variant) => numericShoeSize
     ? variant.title.split("/")[0]?.trim() === numericShoeSize
-    : !profile.size || !sizeProblem(variant.title, profile.size);
+    : isSizeFree(category) || !profile.size || !sizeProblem(variant.title, profile.size);
   const terms = taskTerms(task);
   const liked = [...new Set([...terms.liked, ...taskTerms(profile.soft?.join(" ") ?? "").liked])];
   const avoided = terms.avoided;
   const productPreferences = (product: Product) => {
+    const wrongCategory = isDifferentAccessoryCategory(category, product.title) ? "the listing is not in the requested category" : undefined;
     const evidence = styleEvidence(product.title, product.description, product.attributes);
     const gender = profile.gender;
     const unisex = isUnisex([product.title, ...product.attributes].join(" "));
     const genderDenial = gender ? styleDenial(gender, evidence, undefined, unisex) : undefined;
     const verdict = candidateVerdict(product, profile);
     const genderScore = gender && evidence.some(item => item.gender === gender && !item.weak) ? 2 : 0;
-    const style = styleScore(profile.styles ?? [], [product.title, product.description, ...product.attributes]);
+    const texts = [product.title, product.description, ...product.attributes];
+    const style = styleScore(profile.styles ?? [], texts) + descriptiveTasteScore(profile.soft ?? [], texts);
     const variantPreferences = (variant: Variant) => {
       const matches = (term: string) => isMaterial(term)
         ? requiredTermVerdict(product.attributes, term).status === "yes"
@@ -46,11 +48,11 @@ export function candidateRanking(task: string, profile: Profile & { soft?: strin
         : matches(term));
       return { avoidedTerm, score: catalogOrder ? 0 : genderScore + liked.filter(matches).length + style };
     };
-    return { genderDenial, verdict, variantPreferences };
+    return { wrongCategory, genderDenial, verdict, variantPreferences };
   };
   const rank = (product: Product) => {
-    const { genderDenial, verdict, variantPreferences } = productPreferences(product);
-    if (genderDenial || !verdict.pass) return [];
+    const { wrongCategory, genderDenial, verdict, variantPreferences } = productPreferences(product);
+    if (wrongCategory || genderDenial || !verdict.pass) return [];
     return product.variants.flatMap(variant => {
       if (!variant.available || variant.currency !== profile.currency || variant.price > budget || !fitsSize(variant)) return [];
       const { avoidedTerm, score } = variantPreferences(variant);
@@ -58,9 +60,9 @@ export function candidateRanking(task: string, profile: Profile & { soft?: strin
     }).sort((a, b) => b.score - a.score || a.variant.price - b.variant.price);
   };
   return { rank, fitsSize, budget, exclusion(product: Product, variant: Variant) {
-    const { genderDenial, verdict, variantPreferences } = productPreferences(product);
+    const { wrongCategory, genderDenial, verdict, variantPreferences } = productPreferences(product);
     const term = variantPreferences(variant).avoidedTerm;
-    return genderDenial ?? (!verdict.pass ? verdict.reason : term ? `you avoid ${term}` : undefined);
+    return wrongCategory ?? genderDenial ?? (!verdict.pass ? verdict.reason : term ? `you avoid ${term}` : undefined);
   } };
 }
 

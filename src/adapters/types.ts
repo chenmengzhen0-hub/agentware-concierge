@@ -22,7 +22,7 @@ export interface SiteAdapter {
   cartRef(): CartRef;
   restoreCart(ref: CartRef): void;
   /** The one size this run is for (task size, else S on real shops); search and inspect ask the shop for it. */
-  setTargetSize?(size: string): void;
+  setTargetSize?(size: string | undefined): void;
   execute(action: Action, signal?: AbortSignal, markMutationSent?: () => void): Promise<AdapterResult>;
   verifyAndRepair(expected: ExpectedCartLine, signal?: AbortSignal, markMutationSent?: () => void): Promise<VerifyResult>;
   readCart(signal?: AbortSignal): Promise<CartLine[]>;
