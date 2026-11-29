@@ -332,7 +332,7 @@ function addCartButton(data, productId, variantId) {
 }
 
 function matchBadge(match) {
-  return pickLabel(match === "same_series" ? "Same series" : "Colour match", "maybe");
+  return pickLabel(match === "same_series" ? "Same series" : match === "colour_match" ? "Colour match" : "Complementary piece", "maybe");
 }
 
 function appendReviewSummary(container, summary) {

@@ -28,6 +28,9 @@ import { isPairingRequest } from "./pairing.ts";
 import { PairingPlanner } from "./pairing-planner.ts";
 import type { StartRequest } from "./service.ts";
 import { publicHandoff, readHandoffs, runNames } from "./handoff.ts";
+import demoUser from "../fixtures/demo-user.json" with { type: "json" };
+import { demoCategory } from "./demo-catalog.ts";
+import { demoProfileForTask } from "./demo-preferences.ts";
 
 const root = process.cwd();
 const runsRoot = configuredRunsRoot();
@@ -40,10 +43,22 @@ let clearedAtMemory = "";
 let historicalCartNotice: string | undefined;
 let historicalCartStopped = false;
 
+function pairingProfile(state: import("./runner.ts").RunState, task: string, keyless: boolean) {
+  if (!keyless || state.mode !== "mock" || !state.profile) return state.profile;
+  const saved = preferences.get();
+  // Alex's cotton requirement described the tee. Don't impose it on a newly requested piece.
+  const base = state.taskContext === demoUser.task && !saved
+    ? { ...state.profile, required: [], avoided: ["final sale"] }
+    : state.profile;
+  return demoProfileForTask(task, base);
+}
+
 function plannerFor(task?: string, realMode = false, selectedProfile?: any, roundSummary?: string, holdBack?: boolean, pairing?: StartRequest["pairing"]): Planner {
   const config = apiKeys.config();
   const useModel = process.env.MODEL !== "scripted" && Boolean(config);
-  if (!useModel) return pairing ? new PairingPlanner(pairing, selectedProfile ?? loadProfile(), realMode, holdBack) : realMode ? new RealDemoPlanner(task, selectedProfile ?? REAL_STORE_PROFILE) : new ScriptedPlanner();
+  if (!useModel) return pairing ? new PairingPlanner(pairing, selectedProfile ?? loadProfile(), realMode, holdBack)
+    : realMode ? new RealDemoPlanner(task, selectedProfile ?? REAL_STORE_PROFILE)
+      : new ScriptedPlanner(undefined, task && task !== demoUser.task ? { task, profile: selectedProfile ?? demoProfileForTask(task) } : undefined);
   return new ModelPlanner({
     protocol: config!.protocol,
     baseUrl: config!.baseUrl,
@@ -365,7 +380,10 @@ const server = createServer(async (request, response) => {
       const keyless = !apiKeys.config() || process.env.MODEL === "scripted";
       const body = keyless ? { ...parsed, mode: "mock" } : parsed;
       const { mode } = resolveStartMode(body);
-      const profile = resolveProfile({ ...body, task }, preferences.get());
+      const saved = preferences.get();
+      const profile = keyless && task !== demoUser.task && demoCategory(task)
+        ? demoProfileForTask(task, saved)
+        : resolveProfile({ ...body, task }, saved);
       const holdBack = body.holdBack === true;
       let result;
       // Exception (documented in README): a keyless "goes with this" may continue a real-shop cart that a keyed run
@@ -376,7 +394,7 @@ const server = createServer(async (request, response) => {
         if (state?.status === "waiting_for_human" && state.cartSnapshot?.length) {
           const cartRef = latest.runDir && readActiveCart(runsRoot, latest.runDir, state.cartRef);
           if (!cartRef || !cartRef.cartId || cartRef.shop !== state.cartRef?.shop) return json(response, 409, { accepted: false, reason: "I can't restore your last cart. Re-check it before adding a match." });
-          result = await service.startFollowUp({ ...state, cartRef, cartSnapshot: cartWithTitles(state) }, task, latest.runDir, holdBack, true,
+          result = await service.startFollowUp({ ...state, profile: pairingProfile(state, task, keyless), cartRef, cartSnapshot: cartWithTitles(state) }, task, latest.runDir, holdBack, true,
             profile.gender ? { gender: profile.gender, genderSource: profile.genderSource } : undefined);
         }
       }
@@ -392,7 +410,8 @@ const server = createServer(async (request, response) => {
       const pairing = isPairingRequest(addition) && state.status === "waiting_for_human" && Boolean(state.cartSnapshot?.length);
       const local = latest.runDir ? readActiveCart(runsRoot, latest.runDir, state.cartRef) : undefined;
       if (pairing && (!local?.cartId || local.shop !== state.cartRef?.shop)) return json(response, 409, { accepted: false, reason: "I can't restore your last cart. Re-check it before adding a match." });
-      const result = await service.startFollowUp({ ...state, cartRef: local ?? state.cartRef, cartSnapshot: cartWithTitles(state) }, addition, latest.runDir, typeof body.holdBack === "boolean" ? body.holdBack : undefined, pairing);
+      const profile = pairing ? pairingProfile(state, addition, !apiKeys.config() || process.env.MODEL === "scripted") : state.profile;
+      const result = await service.startFollowUp({ ...state, profile, cartRef: local ?? state.cartRef, cartSnapshot: cartWithTitles(state) }, addition, latest.runDir, typeof body.holdBack === "boolean" ? body.holdBack : undefined, pairing);
       await broadcast(); return json(response, result.accepted ? 202 : 409, result);
     }
     if (request.method === "POST" && url.pathname === "/api/stop") { await setStop(runsRoot); await broadcast(); return json(response, 202, { stopped: true }); }

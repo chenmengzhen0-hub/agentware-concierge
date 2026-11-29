@@ -4,6 +4,9 @@ import { hasTerm } from "./gate.ts";
 import { requiredTermVerdict } from "./terms.ts";
 import type { ModelUsage, SpendReserve } from "./pricing.ts";
 import type { WornBy } from "./product-gender.ts";
+import type { Profile } from "./runner.ts";
+import { demoCategory, demoListing, demoUnavailable, demoUsesNumericSizes } from "./demo-catalog.ts";
+import { demoCandidateRules } from "./demo-preferences.ts";
 
 export interface PlannerFeedback { action: Action; gate: "allow" | "deny" | "stop"; reason: string; result?: AdapterResult }
 export interface Planner {
@@ -44,8 +47,7 @@ function passesHard(product: Product): boolean {
   return budgetVariant(product) !== undefined;
 }
 
-function addCartAction(product: Product): Action {
-  const variant = budgetVariant(product)!;
+function addCartAction(product: Product, variant: Product["variants"][number]): Action {
   return {
     type: "add_cart", domain: "mock.shop", productId: product.id, variantId: variant.id, quantity: 1,
     unitPrice: variant.price, currency: variant.currency,
@@ -54,34 +56,53 @@ function addCartAction(product: Product): Action {
 }
 
 /**
- * Fixed plan for step 1 (no model). It inspects up to three candidates before deciding, reads the
- * demo reviews for each, compares them, then adds the first one that passes the hard constraints.
+ * Rule-based Demo plan, with the original cotton-tee flow when no category is supplied.
+ * It inspects candidates, reads demo reviews and compares before proposing a Gate-checked add.
  * When the Gate denies add_cart it moves to the next passing candidate.
  */
 export class ScriptedPlanner implements Planner {
   private index = 0;
   private chosenIndex = 0;
-  constructor(private scripted?: Action[]) {}
+  constructor(private scripted?: Action[], private demo?: { task: string; profile: Profile }) {}
   async next(history: PlannerFeedback[]): Promise<Action | null> {
     if (this.scripted) return this.scripted[this.index++] ?? null;
     const last = history.at(-1);
-    if (!last) return { type: "search", domain: "mock.shop", query: "shirt", reason: "TASK-cotton-tee: find an everyday T-shirt" };
+    const category = this.demo && demoCategory(this.demo.task);
+    const listing = category ? demoListing(category) : undefined;
+    const shoeSize = this.demo?.profile.size;
+    if (demoUsesNumericSizes(category) && shoeSize && !/^\d+(?:\.\d+)?$/.test(shoeSize)) {
+      return { type: "stop", domain: "mock.shop", reason: "Shoes use numeric sizes; tell me your shoe size (for example, size 7)." };
+    }
+    const search: Action = listing
+      ? { type: "search", domain: "mock.shop", query: listing.query, reason: `Find ${category} in the Demo shop` }
+      : category
+        ? { type: "stop", domain: "mock.shop", reason: demoUnavailable(category) }
+        : { type: "search", domain: "mock.shop", query: "shirt", reason: "TASK-cotton-tee: find an everyday T-shirt" };
+    if (!last) return search;
     if (last.action.type === "verify_cart" && last.action.reason.startsWith("After unlocking")) {
       const lines = (last.result?.data as { lines?: unknown[] } | undefined)?.lines ?? [];
       return lines.length
         ? { type: "prepare_checkout", domain: "mock.shop", reason: "Resume check matched: the cart contains a verified product; obtain only the handoff link" }
-        : { type: "search", domain: "mock.shop", query: "shirt", reason: "Resume check completed: the cart is empty; research candidates again" };
+        : category ? search : { type: "search", domain: "mock.shop", query: "shirt", reason: "Resume check completed: the cart is empty; research candidates again" };
     }
     // Look first at the results whose search data already seems to meet the must-haves; inspect still verifies.
+    const rules = listing && this.demo ? demoCandidateRules(this.demo.task, this.demo.profile) : undefined;
+    const rank = rules?.rank ?? ((p: Product) => passesHard(p) ? [{ variant: budgetVariant(p)!, score: 0 }] : []);
+    const order = (products: Product[]) => products.filter(p => !listing || listing.title.test(p.title))
+      .map(p => ({ p, pick: rank(p)[0] }))
+      .sort((a, b) => Number(Boolean(b.pick)) - Number(Boolean(a.pick)) ||
+        (listing && a.pick && b.pick ? b.pick.score - a.pick.score || a.pick.variant.price - b.pick.variant.price : 0));
     const results = searchResults(history);
-    const candidates = [...results.filter(passesHard), ...results.filter((p) => !passesHard(p))];
-    const inspected = inspectedProducts(history);
+    // Preserve the original Alex/no-category candidate pool before hard-constraint sorting.
+    const candidates = order(listing ? results : results.slice(0, 20)).map(({ p }) => p);
+    const inspected = inspectedProducts(history).filter(p => !listing || listing.title.test(p.title));
+    const passing = order(inspected).flatMap(({ p, pick }) => pick ? [{ p, variant: pick.variant }] : []);
     if (last.gate === "deny" && last.action.type === "add_cart") {
       this.chosenIndex += 1;
-      const remaining = inspected.filter(passesHard).slice(this.chosenIndex);
+      const remaining = passing.slice(this.chosenIndex);
       return remaining[0]
-        ? addCartAction(remaining[0]!)
-        : { type: "stop", domain: "mock.shop", reason: "No candidate meets the preferences and budget" };
+        ? addCartAction(remaining[0].p, remaining[0].variant)
+        : { type: "stop", domain: "mock.shop", reason: rules ? last.reason : "No candidate meets the preferences and budget" };
     }
     switch (last.action.type) {
       case "search": return candidates[0]
@@ -96,18 +117,18 @@ export class ScriptedPlanner implements Planner {
       case "read_reviews": {
         const nextCandidate = candidates.find((candidate) => !inspected.some((product) => product.id === candidate.id));
         // Look at 2–3 candidates, but keep going (up to 8) until at least one meets the hard constraints.
-        const needMore = inspected.length < 3 || (!inspected.some(passesHard) && inspected.length < 8);
+        const needMore = inspected.length < 3 || (!passing.length && inspected.length < 8);
         if (needMore && nextCandidate) {
           return { type: "inspect", domain: "mock.shop", productId: nextCandidate.id, reason: "EVIDENCE-search: inspect at least 2–3 candidates before deciding" };
         }
         return { type: "compare", domain: "mock.shop", productIds: inspected.map((product) => product.id), reason: "EVIDENCE-compare: compare inspected candidates locally" };
       }
       case "compare": {
-        const passing = inspected.filter(passesHard);
         this.chosenIndex = 0;
-        return passing[0]
-          ? addCartAction(passing[0]!)
-          : { type: "stop", domain: "mock.shop", reason: "No candidate meets both preferences and budget" };
+        if (passing[0]) return addCartAction(passing[0].p, passing[0].variant);
+        // Search already includes variant data. Prefer the detail read for any inspected item.
+        const reason = rules?.stopReason([...new Map([...candidates, ...inspected].map(p => [p.id, p])).values()]);
+        return { type: "stop", domain: "mock.shop", reason: reason ?? "No candidate meets both preferences and budget" };
       }
       case "add_cart": return { type: "verify_cart", domain: "mock.shop", productId: last.action.productId, reason: "PIT-8: verify strictly after adding to cart" };
       case "verify_cart": return { type: "prepare_checkout", domain: "mock.shop", reason: "H4: obtain only the link for the person; do not open it" };
