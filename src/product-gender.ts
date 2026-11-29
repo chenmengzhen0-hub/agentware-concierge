@@ -9,8 +9,13 @@ const men = /\b(?:men(?:['’]s)?|mens|male)\b/i;
 
 export function inferGender(task: string, preferences: string[]): GenderProfile {
   const choose = (w: boolean, m: boolean): StyleGender | undefined => w === m ? undefined : w ? "women" : "men";
-  const taskWomen = women.test(task) || /女/.test(task);
-  const taskMen = men.test(task) || /男/.test(task);
+  // "no men's cuts" / 不要男款 rules a style out; it is not a request for that style.
+  const notMen = /\b(?:no|not|non|without|avoid|never)[\s-]+(?:men(?:['’]s)?|mens|male)\b|(?:不要|不是|别要|非|不买)男/i;
+  const notWomen = /\b(?:no|not|non|without|avoid|never)[\s-]+(?:women(?:['’]s)?|womens|ladies|female)\b|(?:不要|不是|别要|非|不买)女/i;
+  const negatedMen = notMen.test(task), negatedWomen = notWomen.test(task);
+  const stripped = task.replace(new RegExp(notMen.source, "gi"), " ").replace(new RegExp(notWomen.source, "gi"), " ");
+  const taskWomen = women.test(stripped) || /女/.test(stripped) || (negatedMen && !negatedWomen);
+  const taskMen = men.test(stripped) || /男/.test(stripped) || (negatedWomen && !negatedMen);
   if (taskWomen || taskMen) {
     const gender = choose(taskWomen, taskMen);
     return gender ? { gender, genderSource: "task" } : {};

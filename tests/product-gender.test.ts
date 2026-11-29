@@ -179,6 +179,18 @@ test("a task that asks for men's never blocks men's items, and a women's model o
   assert.equal(styleDenial("women", styleEvidence("Seamless leggings", "model is 5'11\" (1.80m) and wears a size S"), "woman"), undefined);
 });
 
+test("a negated style in the task ('no men's cuts', 不要男款) rules that style out instead of asking for it", async () => {
+  const { inferGender } = await import("../src/product-gender.ts");
+  assert.deepEqual(inferGender("An everyday cotton T-shirt for me, no men's cuts, under CAD 50.", []), { gender: "women", genderSource: "task" });
+  assert.deepEqual(inferGender("a hoodie, not mens", []), { gender: "women", genderSource: "task" });
+  assert.deepEqual(inferGender("买件T恤，不要男款", []), { gender: "women", genderSource: "task" });
+  assert.deepEqual(inferGender("a tee without women's styling", []), { gender: "men", genderSource: "task" });
+  assert.deepEqual(inferGender("men's tee", []), { gender: "men", genderSource: "task" });
+  assert.deepEqual(inferGender("women's tee, no men's cuts", []), { gender: "women", genderSource: "task" });
+  assert.deepEqual(inferGender("an everyday T-shirt", []), {});
+  assert.equal(styleDenial("women", styleEvidence("Women's T-shirt", "Organic cotton")), undefined);
+});
+
 test("deepseek-v4-pro is never sent a product photo (it can't read images)", async () => {
   const { ModelPlanner } = await import("../src/model-planner.ts");
   let calls = 0;
