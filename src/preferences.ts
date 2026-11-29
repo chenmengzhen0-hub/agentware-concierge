@@ -6,12 +6,32 @@ import { hasTerm, sizeInTask } from "./gate.ts";
 import { inferGender } from "./product-gender.ts";
 import { isSizeFree, shoppingCategory, usesNumericSizes } from "./knowledge/categories.ts";
 
-export function taskProfile<T extends Profile>(task: string, base: T): T & { soft: string[]; styles: StyleDirection[] } {
-  const limit = Number(task.match(/(?:\b(?:under|up to|at most|max(?:imum)?|budget(?: of)?|no more than|within)\s*(?:[:：]\s*)?|(?:预算|不超过|最多)\s*[:：]?\s*)(?:(?:CAD|GBP)\s*|CA(?=\$))?[£$]?\s*(\d+(?:\.\d{1,2})?)(?![\d.])/i)?.[1]);
+const otherRecipient = /男朋友|老公|女朋友|老婆|(?:给|替|帮)(?:他|她|我?(?:爸|妈|父亲|母亲|朋友|家人|儿子|女儿|哥哥|弟弟|姐姐|妹妹)|别人)|他(?:的|穿)|\bfor\s+(?:him|her|someone else|(?:my|a)\s+(?:partner|boyfriend|girlfriend|husband|wife|friend|dad|mom|mum|father|mother|son|daughter|brother|sister|child))\b/i;
+const selfRecipient = /(?:给|替|为)(?:我)?自己|\bfor (?:myself|me)\b/i;
+
+export function shopsForSomeoneElse(task: string): boolean {
+  const measured = /身高|体重|\d\s*(?:cm|kg)\b/i.test(task);
+  return otherRecipient.test(task) ||
+    (!selfRecipient.test(task) && measured && /男士|男款|\b(?:men['’]s|menswear)\b/i.test(task));
+}
+
+/** A recipient can supply their size, but never inherit the shopper's default. */
+export function taskSize(task: string, fallback?: string): Pick<Profile, "size" | "sizeClarification"> {
   const category = shoppingCategory(task);
-  const numericShoeSize = usesNumericSizes(category)
+  if (isSizeFree(category)) return { size: undefined, sizeClarification: undefined };
+  const numeric = usesNumericSizes(category)
     ? task.match(/\bsize\s*(\d+(?:\.\d+)?)\b|(?:^|[^\d.])(\d+(?:\.\d+)?)\s*码/i)
     : undefined;
+  const size = numeric?.[1] ?? numeric?.[2] ?? sizeInTask(task);
+  if (size || !shopsForSomeoneElse(task)) return { size: size ?? fallback, sizeClarification: undefined };
+  const height = task.match(/(?:身高\s*[:：]?\s*(\d+(?:\.\d+)?))|(\d+(?:\.\d+)?)\s*cm\b/i);
+  const weight = task.match(/(?:体重\s*[:：]?\s*(\d+(?:\.\d+)?)(?![\d.]|\s*(?:斤|lbs?\b)))|(\d+(?:\.\d+)?)\s*(?:kg\b|公斤)/i);
+  const measurements = [height && `${height[1] ?? height[2]} cm`, weight && `${weight[1] ?? weight[2]} kg`].filter(Boolean).join(", ");
+  return { size: undefined, sizeClarification: `This is for someone else${measurements ? ` (${measurements})` : ""}, and you didn't give a size, so I didn't guess one. Tell me their size (${usesNumericSizes(category) ? "e.g. size 7" : "e.g. M or L"}) and I'll continue.` };
+}
+
+export function taskProfile<T extends Profile>(task: string, base: T): T & { soft: string[]; styles: StyleDirection[] } {
+  const limit = Number(task.match(/(?:\b(?:under|up to|at most|max(?:imum)?|budget(?: of)?|no more than|within)\s*(?:[:：]\s*)?|(?:预算|不超过|最多)\s*[:：]?\s*)(?:(?:CAD|GBP)\s*|CA(?=\$))?[£$]?\s*(\d+(?:\.\d{1,2})?)(?![\d.])/i)?.[1]);
   const disabled = disabledStyles(task);
   const material = (term: string) => taskTerms(term).liked.some(isMaterial);
   const active = (entry: string) => {
@@ -25,7 +45,7 @@ export function taskProfile<T extends Profile>(task: string, base: T): T & { sof
   const styles = resolveStyles([...(base.styles ?? []), ...soft.flatMap(term => /^would rather avoid:/i.test(term) ? [] : stylesInText(term))], task);
   return { ...base, required: required.filter(term => !descriptive(term)), soft, styles,
     avoided: [...new Set([...base.avoided, ...taskTerms(task).avoided.filter(isMaterial)])],
-    size: isSizeFree(category) ? undefined : numericShoeSize?.[1] ?? numericShoeSize?.[2] ?? sizeInTask(task) ?? base.size,
+    ...taskSize(task, base.size),
     ...inferGender(task, [...base.required, ...(base.about ?? [])]),
     perItemMax: Number.isFinite(limit) ? Math.min(base.perItemMax, limit) : base.perItemMax };
 }

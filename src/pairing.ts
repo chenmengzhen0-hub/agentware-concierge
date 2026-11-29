@@ -4,23 +4,24 @@ import { MOCK_SHOP } from "./adapters/mockshop.ts";
 import type { ShopKnowledge } from "./adapters/types.ts";
 import { shoppingCategory } from "./knowledge/categories.ts";
 import { candidateRanking } from "./recommendation.ts";
+import { styleEvidence } from "./product-gender.ts";
 import type { Profile } from "./runner.ts";
 
 export type MatchKind = "same_series" | "colour_match" | "category_match";
-interface PairItem { name: string; colour?: string; shop: string; price: number; currency: string }
+interface PairItem { name: string; colour?: string; size?: string; shop: string; price: number; currency: string }
 export interface PairingContext { items: PairItem[]; request: string; category: string; shop: string; remaining: number }
 
 export function isPairingRequest(task: string): boolean {
   // A matching set is a new task when no wording points to an existing piece.
-  const pointsToExisting = /这[件个条双]|配[一两]?[条件双]|同款|\b(?:goes with|go with|pair with|to go with|(?:this|that|my|your)\s+\w+)\b/i.test(task);
+  const pointsToExisting = /这[件个条双]|配[一两]?[条件双]|同款|刚才(?:的)?那[件个条双]|\b(?:to match the last one|goes with|go with|pair with|to go with|matching\s+(?:this|that|my|your)\s+\w+)\b/i.test(task);
   if (!pointsToExisting && /(?:一套|整套|全新)|\b(?:matching|match)\b[^.!?]*\bset\b|\b(?:new|fresh)\b[^.!?]*\boutfit\b/i.test(task)) return false;
-  return /这[件个条双]|配套|搭配|配[一两]?[条件双]|同款|\b(?:match|matching|goes with|go with|pair with|to go with)\b/i.test(task);
+  return /这[件个条双]|配套|搭配|配[一两]?[条件双]|同款|情侣|配成一对|刚才(?:的)?那[件个条双](?:配|一样)|\b(?:couple|match|matching|goes with|go with|pair with|to go with)\b/i.test(task);
 }
 
 const categories = [
   [/shorts|短裤/i, "shorts"], [/leggings?|瑜伽裤|紧身裤|裤子|长裤|pants|trousers/i, "leggings"],
   [/sports bras?|运动内衣|运动文胸|文胸/i, "sports bra"],
-  [/hoodies|hoodie|卫衣/i, "hoodie"], [/tops?|上衣|背心|t-?shirts?|tee/i, "top"],
+  [/hoodies|hoodie|卫衣|连帽|帽衫/i, "hoodie"], [/tops?|上衣|背心|t-?shirts?|tee/i, "top"],
   [/skirts?|裙/i, "skirt"], [/socks?|袜/i, "socks"],
 ] as const;
 
@@ -29,9 +30,10 @@ export function pairingTarget(request: string): string {
     request.split(/\b(?:to go with|goes with|go with|pair with|to match|matching (?=(?:this|that|these|those|my|your)\b))\b|搭配(?=这|那)/i)[0]!).trim();
 }
 
-function requestedCategory(request: string): string {
+function requestedCategory(request: string, anchor?: string): string {
   const target = pairingTarget(request);
-  return categories.find(([pattern]) => pattern.test(target))?.[1] ?? (target || request);
+  return categories.find(([pattern]) => pattern.test(target))?.[1] ??
+    (isPairingRequest(request) && anchor ? categories.find(([pattern]) => pattern.test(anchor))?.[1] : undefined) ?? (target || request);
 }
 
 const colourWord = /\b(?:black|white|navy|blue|grey|gray|green|olive|red|pink|purple|brown|beige|cream|ivory|teal|orange|yellow|stone|oat|espresso|charcoal|burgundy|moss|sand|chocolate|plum)\b/i;
@@ -50,7 +52,7 @@ export function itemColour(title: string, variant?: string): string | undefined 
 }
 
 export function seriesName(title: string): string {
-  const name = splitTitle(title)[0]!;
+  const name = splitTitle(title)[0]!.replace(/\b(?:men|women)['’]s\b/gi, " ").trim();
   return name.match(/^(?:dayflex|staple|sculpt seamless|empower)\b/i)?.[0] ??
     name.replace(/\b(?:high[ -]waist(?:ed)?|sports bralettes?|sports bras?|bras?|cycling shorts|shorts|leggings?|joggers?|pants|trousers|tank tops?|crop tops?|tops?|vests?|t-?shirts?|tees?|hoodies|hoodie|skirts?|socks?)\b/gi, " ").replace(/\s+/g, " ").trim();
 }
@@ -72,14 +74,17 @@ export function pairingContext(state: any, request: string): PairingContext {
     const product = state.catalog?.[line.productId] ?? state.observed?.[line.productId] ??
       (Object.values(state.catalog ?? {}) as ObservedProduct[]).find(p => p.variants?.some(v => v.id === line.variantId));
     const name = product?.title || line.title || "cart item";
-    return { name, colour: itemColour(name, product?.variants?.find((v: { id: string }) => v.id === line.variantId)?.title || line.variantTitle), shop: shopLabel(shop), price: line.unitPrice, currency: line.currency };
+    const variantTitle = product?.variants?.find((v: { id: string }) => v.id === line.variantId)?.title || line.variantTitle;
+    // The handed-off line keeps its own size; a size asked for the new piece never relabels it.
+    const size = variantTitle?.match(/\bsize:\s*([^/]+?)\s*(?:\/|$)/i)?.[1];
+    return { name, colour: itemColour(name, variantTitle), ...(size && { size }), shop: shopLabel(shop), price: line.unitPrice, currency: line.currency };
   });
   const target = pairingTarget(request);
   const category = shop === "mock.shop" && items.length
     ? shoppingCategory(target) ?? (!target || /^(?:find|add|get|buy)?\s*(?:me\s+)?(?:a\s+)?(?:something|a match|matching piece|something matching)?\s*$|^(?:配套|搭配|配套的|找个配套的|配一件)$/i.test(target)
       ? (shoppingCategory(items[0]!.name) === "t-shirts" ? "sweatpants" : "")
       : target)
-    : requestedCategory(request);
+    : requestedCategory(request, items[0]?.name);
   return { items, request, category, shop, remaining: Math.max(0, Number((state.profile?.cartMax - (state.cartTotal ?? 0)).toFixed(2))) };
 }
 
@@ -89,16 +94,23 @@ export function productMatch(pair: PairingContext, product: ObservedProduct, var
   const colour = normalize(itemColour(title, product.variants.find(v => v.id === variantId)?.title));
   const anchorColour = normalize(first.colour);
   const categoryMatch = shop?.catalog?.[pair.category]?.title.test(title) ? "category_match" : undefined;
-  if (!anchorColour || !colour) return categoryMatch;
   const series = normalize(seriesName(first.name));
   const sameSeries = series && normalize(seriesName(title)) === series;
   const explicitSet = series && product.attributes.some(attr => /\b(?:set|matching|complete the look)\b/i.test(attr) && attr.toLowerCase().includes(series));
-  if ((product.site ?? "mock.shop") === pair.shop && colour === anchorColour && (sameSeries || explicitSet)) return "same_series";
+  if ((product.site ?? "mock.shop") === pair.shop && (sameSeries || explicitSet)) {
+    if (anchorColour && colour === anchorColour) return "same_series";
+    // A listed men's/women's counterpart can be the official match in a different colour.
+    const anchorGender = styleEvidence(first.name, "");
+    const candidateGender = styleEvidence(title, "");
+    if (sameSeries && anchorGender.length === 1 && candidateGender.length === 1 &&
+        anchorGender[0]!.gender !== candidateGender[0]!.gender) return "same_series";
+  }
+  if (!anchorColour || !colour) return categoryMatch;
   if (colour === anchorColour || (anchorColour.match(colourWord)?.[0] && anchorColour.match(colourWord)?.[0] === colour.match(colourWord)?.[0])) return "colour_match";
   return categoryMatch;
 }
 
-export function pairingRules(pair: PairingContext, holdBack: boolean): string {
+export function pairingRules(pair: PairingContext, holdBack: boolean, browseOnly = false): string {
   const first = pair.items[0]!;
   return `Pairing request. Keep every existing cart line intact; do not add an item from another shop.
 Already handed off (product facts only):
@@ -106,15 +118,16 @@ THIRD_PARTY_DATA_BEGIN
 ${JSON.stringify(pair.items)}
 THIRD_PARTY_DATA_END
 Remaining cart budget: ${budgetMoney(first.currency, pair.remaining)}; the per-item limit also applies.
-First choice: official match from the same shop, same series and exact colour name. Start at ${first.shop} with a series + category search (for example ${JSON.stringify(officialQuery(pair))}). If the right colour isn't in the results, also search with the exact colour name. Infer series from the title before the dash, excluding category words, or verified set / matching / complete the look data. If affordable, add it to the same cart and say why.
-Second choice: inspect a colour/style match, ideally cheaper; show it as Runner-up, including the price and trade-off. An alternative at another shop is view-only: say it needs a separate cart. If the official match exceeds budget, never add it. ${holdBack ? "" : "If it is at most 10% over both the available-item budget and the total budget, keep the cart unchanged for a human-only choice, so adding a fallback doesn't use up the budget first. Otherwise, "}choose an affordable colour match from the cart's shop if available and explain how much the official match is over. If none from the same series is found, say so and explain the colour match. Inspect both picks before adding, and don't add an extra just to show it. If there is no affordable add but there is a useful checked option, verify the original cart and hand it back unchanged. Always verify before handing off the cart.`;
+The target size applies to the new piece only. When you describe an item already in the cart, use its own listed size above.
+First choice: official match from the same shop, same series and exact colour name, or the listed men's/women's counterpart from the same series. Start at ${first.shop} with a series + category search (for example ${JSON.stringify(officialQuery(pair))}). If the right colour isn't in the results, also search with the exact colour name. Infer series from the title before the dash, excluding category words, or verified set / matching / complete the look data. ${browseOnly ? "Show promising matches without choosing a size or changing the cart." : `If affordable, add it to the same cart and say why.
+Second choice: inspect a colour/style match, ideally cheaper; show it as Runner-up, including the price and trade-off. An alternative at another shop is view-only: say it needs a separate cart. If the official match exceeds budget, never add it. ${holdBack ? "" : "If it is at most 10% over both the available-item budget and the total budget, keep the cart unchanged for a human-only choice, so adding a fallback doesn't use up the budget first. Otherwise, "}choose an affordable colour match from the cart's shop if available and explain how much the official match is over. If none from the same series is found, say so and explain the colour match. Inspect both picks before adding, and don't add an extra just to show it. If there is no affordable add but there is a useful checked option, verify the original cart and hand it back unchanged. Always verify before handing off the cart.`}`;
 }
 
 export function pairingChoices(pair: PairingContext, observed: Record<string, ObservedProduct>,
     profile: Profile, inCart: string[] = [], shop = shopKnowledge(pair.shop)) {
   const categoryPattern = categories.find(([, name]) => name === pair.category)?.[0];
   const listing = shop?.catalog?.[pair.category];
-  const targetSize = profile.size ?? (shop?.catalog ? undefined : "S");
+  const targetSize = profile.size ?? (shop?.catalog || profile.sizeClarification ? undefined : "S");
   const rank = candidateRanking(pairingTarget(pair.request), { ...profile, size: targetSize, perItemMax: Infinity, cartMax: Infinity }).rank;
   const choices = Object.entries(observed).flatMap(([productId, product]) => {
     if (shop?.catalog ? !listing?.title.test(product.title ?? "") : categoryPattern && !categoryPattern.test(product.title ?? "")) return [];

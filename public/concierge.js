@@ -228,7 +228,12 @@ export function timelineMessage(entry, products = new Map(), { state = {}, timel
 
 export function shouldShowAdjust(data) {
   const state = data?.state || {};
-  return !data?.running && state.status === "waiting_for_human" && state.addedThisRun === true && Array.isArray(state.cartSnapshot) && state.cartSnapshot.length > 0;
+  return !data?.running && !data?.emergencyStop && (awaitingSize(state) ||
+    (state.status === "waiting_for_human" && state.addedThisRun === true && Array.isArray(state.cartSnapshot) && state.cartSnapshot.length > 0));
+}
+
+function awaitingSize(state) {
+  return state.status === "stopped" && Boolean(state.profile?.sizeClarification) && state.lastDecision === state.profile.sizeClarification;
 }
 
 const DEMO_LABEL = "Demo shop — for demonstration, can't really be bought";
@@ -683,6 +688,9 @@ export function render(data) {
     notice.setAttribute("role", "status"); conversation.append(notice); conversation.scrollTop = conversation.scrollHeight;
   }
   $("adjust-card").hidden = !shouldShowAdjust(data);
+  $("adjust-label").textContent = awaitingSize(state) ? "Tell me their size" : "Adjust this result";
+  $("adjustment").placeholder = awaitingSize(state) ? "e.g. size L" : "e.g. 'a lighter colour', 'cheaper', 'size M'";
+  $("adjust").textContent = awaitingSize(state) ? "Continue" : "Adjust this result";
   $("metric-step").textContent = String(state.step || 0); $("metric-tool").textContent = state.lastToolCall || "—"; $("metric-decision").textContent = englishReason(state.lastDecision, state.lastToolCall ? `${state.lastToolCall} completed safely` : "No decision yet"); const cost = state.cumulativeCost || {}; $("metric-cost").textContent = cost.costUnknown ? `cost unknown — capped at ${data.caps?.token ?? "N"} tokens` : `${cost.modelTokens || 0} tokens · $${Number(cost.estimatedUsd || 0).toFixed(6)}`;
   const modelCalls = timeline.filter((entry) => Number(entry.stepCost?.modelTokens || 0) > 0).length, denies = timeline.filter((entry) => entry.gate === "deny").length, issues = state.dataIssues?.length || 0, totalCost = Number(state.cumulativeCost?.estimatedUsd || 0).toFixed(6); $("audit-summary").textContent = `${state.step || 0} steps · ${modelCalls} model calls · $${totalCost} total · ${denies} Gate denials · ${issues} data problems${searchedLine(timeline) ? ` · ${searchedLine(timeline)}` : ""}`;
   const audit = $("audit-timeline"); audit.replaceChildren(); [...timeline].reverse().forEach((entry) => audit.append(auditEntry(entry, products, data))); if (!timeline.length) audit.append(node("p", "empty", "No audit entries yet.")); $("raw-stop-report").textContent = data.stopReport ? JSON.stringify(data.stopReport, null, 2) : "No stop report."; $("raw-audit-log").textContent = timeline.length ? timeline.map((entry) => JSON.stringify(entry)).join("\n") : "No audit entries yet.";

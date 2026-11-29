@@ -43,6 +43,7 @@ export class RulePlanner implements Planner {
     const catalog = anchor.catalog;
     const target = catalog && isPairingRequest(task) ? pairingTarget(task) : task;
     const category = pairing ? pairing.category || undefined : shoppingCategory(target);
+    if (adjustmentOnly && profile.sizeClarification) return stop(anchor, profile.sizeClarification);
     if (!category && catalog)
       return stop(anchor, unknownDemoItemStop(anchor.label ?? anchor.domain, target, Object.keys(catalog)));
     if (pairing && category && catalog && !Object.hasOwn(catalog, category))
@@ -105,6 +106,7 @@ export class RulePlanner implements Planner {
       const s = checked.at(-1)!.s;
       return { ...at(s), type: "compare", productIds: [...new Set(checked.map(({ p }) => p.id))], reason: "Compare the checked pieces." };
     }
+    if (profile.sizeClarification) return stop(lastShop, profile.sizeClarification);
     const pick = passing.find(({ s, variant }) => !triedAdd(s.domain, variant.id));
     if (pairing) {
       const ids = new Map(checked.map(({ s, p }) => [productKey(s.domain, p.id), { s, p }]));
@@ -118,7 +120,7 @@ export class RulePlanner implements Planner {
       const item = match && ids.get(match.productId);
       const variant = match && item?.p.variants.find(v => v.id === match.variant.id);
       if (!item || !variant) return verify(anchor, "No match could be added. Your cart is unchanged.");
-      const reason = match.match === "same_series" ? "Same series and colour, within your budget." :
+      const reason = match.match === "same_series" ? "Same series, within your budget." :
         match.match === "colour_match" ? "A colour match within your budget." : "A complementary piece within your budget; not an exact colour match.";
       return { ...at(anchor), type: "add_cart", productId: item.p.id, variantId: variant.id,
         quantity: 1, unitPrice: variant.price, currency: variant.currency, reason };

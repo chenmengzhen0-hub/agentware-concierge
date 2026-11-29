@@ -6,6 +6,21 @@ import { STOP_LOCKED } from "./stop.ts";
 interface Runnable { runDir: string; run(): Promise<unknown> }
 import { pairingContext, type PairingContext } from "./pairing.ts";
 import { inferGender, type GenderProfile } from "./product-gender.ts";
+import type { RunState } from "./runner.ts";
+import { shopsForSomeoneElse, taskSize } from "./preferences.ts";
+
+export function isAwaitingSize(state?: RunState): boolean {
+  const reason = state?.profile?.sizeClarification;
+  return Boolean(reason && state?.status === "stopped" && state.lastDecision === reason);
+}
+
+export function sizeReply(state: RunState | undefined, message: string): string | undefined {
+  if (!isAwaitingSize(state)) return undefined;
+  const match = message.trim().match(/^(?:(?:(?:his|her|their)\s+)?size\s*(?:is\s+|[:：]\s*)?|(?:他|她|对方)的尺码(?:是|[:：])\s*)?(XXS|XS|S|M|L|XL|XXL|\d+(?:\.\d+)?)(?:\s*码)?[.!。！]?$/i);
+  if (!match) return undefined;
+  const task = `${state!.taskContext}\nAdditional request: size ${match[1]!.toUpperCase()}`;
+  return taskSize(task).size ? task : undefined;
+}
 
 export interface StartRequest { resume?: { state: any; runDir: string }; followUp?: true; followUpFrom?: { cartRef?: any; inCart?: string[]; cartTotal?: number }; adjustment?: string; task?: string; taskContext?: string; roundSummary?: string; profile?: any; previousCart?: unknown[]; mode?: "mock" | "real"; holdBack?: boolean; pairing?: PairingContext; addSuggested?: { productId: string; variantId?: string; confirmOverBudget?: true }; removeItem?: { productId: string; variantId: string; title: string }; switchTo?: { productId: string }; recheck?: true; historicalCartEdit?: boolean }
 interface ServiceOptions { runsRoot: string; runFactory: (request?: StartRequest) => Runnable }
@@ -23,9 +38,17 @@ export class ConciergeService {
   async startFollowUp(previous: any, message: string, _runDir?: string, holdBack?: boolean, pairing = false, taskGender?: GenderProfile): ReturnType<ConciergeService["startRun"]> {
     const addition = message.trim();
     if (!addition || !previous?.taskContext) return { accepted: false, reason: "Tell me what to change after a completed task." };
-    const pair = pairing ? pairingContext(previous, addition) : undefined;
-    const taskContext = pair ? addition : `${previous.taskContext}\nAdditional request: ${addition}`;
+    const clarified = sizeReply(previous, addition);
+    if (isAwaitingSize(previous) && !clarified) return { accepted: false, reason: previous.profile.sizeClarification };
+    const pair = clarified && previous.pairing
+      ? { ...previous.pairing, request: clarified }
+      : pairing ? pairingContext(previous, addition) : undefined;
+    if (clarified && pair && (!previous.cartRef?.cartId || (previous.cartRef.shop ?? "mock.shop") !== pair.shop))
+      return { accepted: false, reason: "I can't restore your last cart. Re-check it before adding a match." };
+    const taskContext = clarified ?? (pair || shopsForSomeoneElse(addition) ? addition : `${previous.taskContext}\nAdditional request: ${addition}`);
     const mode = previous.mode ?? (previous.cartRef?.shop && previous.cartRef.shop !== "mock.shop" ? "real" : "mock");
+    if (clarified && !pair && !previous.cartSnapshot?.length)
+      return this.startRun({ task: taskContext, taskContext, profile: previous.profile, mode, holdBack: holdBack ?? previous.holdBack });
     return this.startRun({
       task: taskContext, taskContext,
       roundSummary: pair ? undefined : [previous.lastDecision, previous.addCartReason, previous.finalSummary, describeCart(previous.cartSnapshot)].filter(Boolean).join("; ") || "No conclusion was recorded.",

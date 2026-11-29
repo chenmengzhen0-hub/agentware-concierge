@@ -174,6 +174,7 @@ The "no add-to-cart, view-link only" invariant is also covered by a unit test in
 
 - mock.shop is a sandbox. Its catalogue is small and in CAD, and it has no real reviews, so reviews in mock mode are fixed demo data (`fixtures/mock-reviews.json`). The recommendation card shows a program-computed review summary (rating, topic counts, follow-ups, people of a similar build, cross-colour reviews) — never model-estimated numbers.
 - On real stores, reviews are only the rating summary from Shop MCP, labelled as a summary, not individual reviews.
+- Model-generated `flag_data_issue` evidence is sometimes not a verbatim excerpt. The Gate rejects those flags and records the rejection in the audit; the rejected flag itself does not interrupt shopping.
 - The "uncertain in-flight call" path is covered by an offline test and by one real stop during a DeepSeek call (`traces/ds-midcall-emergency-stop`). A stop that lands mid cart-mutation on a real store has not been reproduced live.
 - Model prices in `policy/pricing.json` were read from the official DeepSeek page on 2026-11-28 (`deepseek-flash` and `deepseek-v4-pro`). Public holidays (off-peak in China) are not modelled; the cap always reserves at peak. Other providers have no price entry, so their spend shows as "cost unknown" and is capped by tokens.
 - One run at a time per workspace.
