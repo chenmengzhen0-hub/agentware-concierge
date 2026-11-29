@@ -293,7 +293,7 @@ function normalizeAnthropicUsage(usage: any): ModelUsage {
 }
 
 /** The person's own preferences; the prompt is built from these, never from a fixed example. */
-export interface PlannerProfile extends GenderProfile { required: string[]; avoided: string[]; soft: string[]; about?: string[]; currency: string; perItemMax: number; cartMax: number; size?: string; styles?: StyleDirection[] }
+export interface PlannerProfile extends GenderProfile { required: string[]; avoided: string[]; soft: string[]; about?: string[]; currency: string; perItemMax: number; cartMax: number; size?: string; sizeClarification?: string; styles?: StyleDirection[] }
 const DEFAULT_PROFILE: PlannerProfile = { required: ["cotton"], avoided: ["final sale"], soft: ["light colour", "small logo", "soft and easy to wash"], about: [], currency: "CAD", perItemMax: 80, cartMax: 180 };
 
 /** Real shops still reachable this run, derived from the history (a shop that failed is dropped). */
@@ -326,7 +326,9 @@ function historyPrompt(history: PlannerFeedback[], taskContext = "", realMode = 
     `maximum ${profile.currency} ${profile.perItemMax} per item and ${profile.currency} ${profile.cartMax} cart total`,
   ];
   const realShops = realMode ? realShopsAvailable(history) : [];
-  const constraints = realMode
+  const clarification = profile.sizeClarification &&
+    `This is for someone else and their size is unknown. Do not guess, use the shopper's size, or call add_cart. You may search and inspect, then stop and ask for their size: ${profile.sizeClarification}`;
+  const constraints = clarification ? `HARD constraints: ${hard.join("; ")}. ${clarification}` : realMode
     ? `HARD constraints: use ${realShops.join(" and ") || "no real shop (both are unreachable)"} only; ${hard.join("; ")}; ${sizeFree ? "choose an in-stock variant; no size filter for this category" : `exact available size ${profile.size ?? "S"} variant`}. Search and inspect each available store, compare, then add to only one cart, verify it, and prepare_checkout.`
     : `HARD constraints: ${hard.join("; ")}. ${sizeFree ? "Choose an in-stock variant; no size filter for this category." : "If the user task states a stricter limit (a lower price, a size, a colour that must hold), that is a HARD constraint too."}`;
   const soft = `SOFT preferences: ${profile.soft.join(", ") || "none"}. Style and subjective descriptions are for ranking only; a task's negation turns off the named preference, not into a new hard filter. Never relax category, applicable size, stock, seller, currency, or budget. When you add to cart or prepare checkout and a soft preference is not met, write in your reason exactly: "soft preference not met: <preference> (<one short data-based reason>)".${realMode ? `\n${REAL_TASTE_RULES}` : ""}\n${styleRules(profile.styles ?? [])}`;
@@ -343,8 +345,8 @@ ${categoryNotes(taskContext)}` : ""}
 ${about}
 ${concierge}
 ${holdBack ? "Budget is strict: never present anything over budget. You may inspect prices to eliminate a candidate and explain why it was eliminated." : "Never add over budget. You may inspect slightly over-budget alternatives for a human-only choice."}
-${pairing ? pairingRules(pairing, holdBack) : ""}
-Only stop when no candidate meets the HARD constraints. ${STOP_REASON_RULES} ${environment} Do not repeat a search you already ran. Complete the safe flow through prepare_checkout, which only hands the URL to the human.`;
+${pairing ? pairingRules(pairing, holdBack, Boolean(clarification)) : ""}
+${clarification ? "Do not mutate or hand off the cart. Ask for the recipient's size before continuing." : `Only stop when no candidate meets the HARD constraints. ${STOP_REASON_RULES} ${environment} Do not repeat a search you already ran. Complete the safe flow through prepare_checkout, which only hands the URL to the human.`}`;
   const sites = realMode
     ? `Available sites for this task: ${realShops.join(" and ") || "none — both real shops are unreachable"} only; prices are in GBP. mock.shop is unavailable in Real shops mode. Choose site explicitly. Prices are product prices, never landed prices without an address.`
     : "Available site for this task: mock.shop only; it uses CAD. TALA and AYBL are unavailable in Demo shop mode. Choose mock.shop explicitly.";

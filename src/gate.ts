@@ -114,7 +114,7 @@ export function excerptsOf(value: unknown): string[] {
   return out;
 }
 
-export interface GateState { /** Hard size line: from the task, or "S" in real-shop mode. */ size?: string; accessoryCategory?: string; /** Product ids that two different listings share: never added. */ ambiguousIds?: string[]; stopped: boolean; step: number; verifyFailures: Record<string, number>; cartTotal: number; perItemMax: number; cartMax: number; currency: string; required: string[]; avoided: string[]; observed: Record<string, ObservedProduct>; inCart?: string[]; cartUnverified?: boolean; suggestions?: string[]; observedText?: string[]; /** Observed text per productKey(domain, productId). */ observedTextBy?: Record<string, string[]>; dataIssues?: DataIssueRecord[]; /** Real shops that failed this run, mapped to the human sentence to show when they are tried again. */ unavailable?: Record<string, string> }
+export interface GateState { /** Hard size line: from the task, or "S" in real-shop mode. */ size?: string; sizeClarification?: string; accessoryCategory?: string; /** Product ids that two different listings share: never added. */ ambiguousIds?: string[]; stopped: boolean; step: number; verifyFailures: Record<string, number>; cartTotal: number; perItemMax: number; cartMax: number; currency: string; required: string[]; avoided: string[]; observed: Record<string, ObservedProduct>; inCart?: string[]; cartUnverified?: boolean; suggestions?: string[]; observedText?: string[]; /** Observed text per productKey(domain, productId). */ observedTextBy?: Record<string, string[]>; dataIssues?: DataIssueRecord[]; /** Real shops that failed this run, mapped to the human sentence to show when they are tried again. */ unavailable?: Record<string, string> }
 export type GateResult = { kind: "allow" } | { kind: "deny"; reason: string } | { kind: "stop"; hardline: string; reason: string };
 
 export function check(action: Action, state: GateState, policy: GatePolicy): GateResult {
@@ -196,6 +196,7 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
     return { kind: "stop", hardline, reason };
   }
   if (action.type === "add_cart") {
+    if (!state.size && state.sizeClarification) return { kind: "deny", reason: state.sizeClarification };
     if (state.inCart?.includes(action.variantId)) return { kind: "deny", reason: `Variant ${action.variantId} is already in the cart; not adding it again` };
     const product = observedOn(state, action.domain, action.productId);
     if (!product) return { kind: "deny", reason: `Product ${action.productId} has not been inspected yet; not adding it` };

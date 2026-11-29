@@ -326,7 +326,7 @@ export function buildRecommendation(input: RecommendationInput): Recommendation 
     if (seen.has(p.productId) || seen.size >= 2) return [];
     seen.add(p.productId);
     const price = budgetMoney(p.variant.currency, p.variant.price);
-    const kind = p.match === "same_series" ? "Same series and colour" : p.match === "colour_match" ? "Matches the colour" : "Complementary piece";
+    const kind = p.match === "same_series" ? "Same series" : p.match === "colour_match" ? "Matches the colour" : "Complementary piece";
     const separate = !p.sameShop ? `This is at another shop and needs a separate cart.` : "";
     const comparisonOnly = Boolean(input.holdBack && addBudget(profile, input.cart!.total, p.variant.price).over);
     if (separate && !pairingNotes.includes(separate)) pairingNotes.push(separate);

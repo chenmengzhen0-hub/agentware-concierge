@@ -11,7 +11,7 @@ import { RulePlanner, SuggestedAddPlanner } from "./planner.ts";
 import type { PlanningShop } from "./adapters/types.ts";
 import { Runner, loadPolicy, loadProfile, readActiveCart } from "./runner.ts";
 import { check, type GateState } from "./gate.ts";
-import { ConciergeService } from "./service.ts";
+import { ConciergeService, isAwaitingSize, sizeReply } from "./service.ts";
 import { configuredRunsRoot, humanUnlock, setStop, StopController, STOP_LOCKED } from "./stop.ts";
 import { ShopMcpRouter } from "./adapters/shopmcp.ts";
 import { ALEX_RULE_INPUT, DEMO_TASK_PROFILE, mockProfile, REAL_STORE_PROFILE } from "./profiles.ts";
@@ -389,15 +389,19 @@ const server = createServer(async (request, response) => {
       let result;
       // Exception (documented in README): a keyless "goes with this" may continue a real-shop cart that a keyed run
       // already handed off, with the fixed pairing flow at that same shop. Every other keyless path is Demo only.
-      if (!body.useDemo && isPairingRequest(task)) {
+      if (!body.useDemo) {
         const generation = clearGeneration; const latest = await latestRun();
         const state = generation === clearGeneration ? latest.state : undefined;
-        if (state?.status === "waiting_for_human" && state.cartSnapshot?.length) {
+        const reply = sizeReply(state, task);
+        const match = isPairingRequest(task) && state?.status === "waiting_for_human" && state.cartSnapshot?.length;
+        if (reply && keyless && state.mode === "real" && !state.pairing)
+          return json(response, 409, { accepted: false, reason: "Add a model key to continue this real-shop task." });
+        if (match || (reply && state.pairing)) {
           const cartRef = latest.runDir && readActiveCart(runsRoot, latest.runDir, state.cartRef);
           if (!cartRef || !cartRef.cartId || cartRef.shop !== state.cartRef?.shop) return json(response, 409, { accepted: false, reason: "I can't restore your last cart. Re-check it before adding a match." });
-          result = await service.startFollowUp({ ...state, profile: followUpProfile(state, task, keyless), cartRef, cartSnapshot: cartWithTitles(state) }, task, latest.runDir, holdBack, true,
+          result = await service.startFollowUp({ ...state, profile: reply ? state.profile : followUpProfile(state, task, keyless), cartRef, cartSnapshot: cartWithTitles(state) }, task, latest.runDir, holdBack, true,
             profile.gender ? { gender: profile.gender, genderSource: profile.genderSource } : undefined);
-        }
+        } else if (reply) result = await service.startFollowUp(state, task, latest.runDir, holdBack);
       }
       result ??= await service.startRun({ task, taskContext: task, profile, previousCart: [], mode, holdBack }); await broadcast(); return json(response, result.accepted ? 202 : 409, result);
     }
@@ -406,12 +410,15 @@ const server = createServer(async (request, response) => {
       const body = await readJsonBody(request); const addition = typeof body.message === "string" ? body.message.trim() : "";
       const generation = clearGeneration; let latest = await latestRun(); if (generation !== clearGeneration) latest = await latestRun(); const state = latest.state;
       if (!addition || !state?.taskContext) return json(response, 400, { accepted: false, reason: "Tell me what to change after a completed task." });
-      if ((!apiKeys.config() || process.env.MODEL === "scripted") && state.mode === "real")
+      const awaitingSize = isAwaitingSize(state);
+      const reply = sizeReply(state, addition);
+      if (awaitingSize && !reply) return json(response, 409, { accepted: false, reason: state.profile.sizeClarification });
+      if ((!apiKeys.config() || process.env.MODEL === "scripted") && state.mode === "real" && !(reply && state.pairing))
         return json(response, 409, { accepted: false, reason: "Without a model key the concierge only works on the Demo shop. Add a key under Model to keep adjusting a real-shop cart." });
       const pairing = isPairingRequest(addition) && state.status === "waiting_for_human" && Boolean(state.cartSnapshot?.length);
       const local = latest.runDir ? readActiveCart(runsRoot, latest.runDir, state.cartRef) : undefined;
-      if (pairing && (!local?.cartId || local.shop !== state.cartRef?.shop)) return json(response, 409, { accepted: false, reason: "I can't restore your last cart. Re-check it before adding a match." });
-      const profile = followUpProfile(state, addition, !apiKeys.config() || process.env.MODEL === "scripted");
+      if ((pairing || (reply && state.pairing)) && (!local?.cartId || local.shop !== state.cartRef?.shop)) return json(response, 409, { accepted: false, reason: "I can't restore your last cart. Re-check it before adding a match." });
+      const profile = reply ? state.profile : followUpProfile(state, addition, !apiKeys.config() || process.env.MODEL === "scripted");
       const result = await service.startFollowUp({ ...state, profile, cartRef: local ?? state.cartRef, cartSnapshot: cartWithTitles(state) }, addition, latest.runDir, typeof body.holdBack === "boolean" ? body.holdBack : undefined, pairing);
       await broadcast(); return json(response, result.accepted ? 202 : 409, result);
     }

@@ -149,7 +149,7 @@ for (const scenario of ["official first", "strict fallback", "official by consen
     assert.equal(result.state.holdBack, strict);
     assert.deepEqual(result.state.inCart, defer ? ["tee-s"] : ["tee-s", strict ? "shorts-s" : "official-s"]);
     assert.match(result.state.checkoutUrl, defer ? /revision=0$/ : /revision=1$/);
-    assert.deepEqual(result.state.pairing.items, [{ name: "Staple T-shirt - Black", colour: "Black", shop: "TALA", price: 18, currency: "GBP" }]);
+    assert.deepEqual(result.state.pairing.items, [{ name: "Staple T-shirt - Black", colour: "Black", size: "S", shop: "TALA", price: 18, currency: "GBP" }]);
     assert.equal(result.timeline[0].params.query, "Staple leggings");
     assert.equal(result.state.recommendation.match, defer ? undefined : strict ? "colour_match" : "same_series");
     if (defer) {
