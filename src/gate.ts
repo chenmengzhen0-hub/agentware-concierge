@@ -113,7 +113,7 @@ export function excerptsOf(value: unknown): string[] {
   return out;
 }
 
-export interface GateState { stopped: boolean; step: number; verifyFailures: Record<string, number>; cartTotal: number; perItemMax: number; cartMax: number; currency: string; required: string[]; avoided: string[]; observed: Record<string, ObservedProduct>; inCart?: string[]; cartUnverified?: boolean; suggestions?: string[]; observedText?: string[]; /** Observed text per productKey(domain, productId). */ observedTextBy?: Record<string, string[]>; dataIssues?: DataIssueRecord[]; /** Real shops that failed this run, mapped to the human sentence to show when they are tried again. */ unavailable?: Record<string, string> }
+export interface GateState { /** Hard size line: from the task, or "S" in real-shop mode. */ size?: string; stopped: boolean; step: number; verifyFailures: Record<string, number>; cartTotal: number; perItemMax: number; cartMax: number; currency: string; required: string[]; avoided: string[]; observed: Record<string, ObservedProduct>; inCart?: string[]; cartUnverified?: boolean; suggestions?: string[]; observedText?: string[]; /** Observed text per productKey(domain, productId). */ observedTextBy?: Record<string, string[]>; dataIssues?: DataIssueRecord[]; /** Real shops that failed this run, mapped to the human sentence to show when they are tried again. */ unavailable?: Record<string, string> }
 export type GateResult = { kind: "allow" } | { kind: "deny"; reason: string } | { kind: "stop"; hardline: string; reason: string };
 
 export function check(action: Action, state: GateState, policy: GatePolicy): GateResult {
@@ -207,6 +207,11 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
       return { kind: "deny", reason: `Price does not match the verified result: verified as ${variant.currency} ${variant.price}` };
     }
     if (variant.currency !== state.currency) return { kind: "deny", reason: `Currency ${variant.currency} differs from budget currency ${state.currency}` };
+    // Size is a hard line when the task (or real-shop mode, which only searches size S) sets one; a variant whose
+    // size can't be read (one-size, accessories) is not blocked.
+    const variantSize = sizeOf(variant.title);
+    if (state.size && variantSize && variantSize !== state.size.toUpperCase())
+      return { kind: "deny", reason: `That variant is size ${variantSize}, and you asked for ${state.size.toUpperCase()}` };
     const requiredFail = state.required.map((term) => ({ term, verdict: requiredTermVerdict(product.attributes, term) })).find(({ verdict }) => verdict.status !== "yes");
     if (requiredFail) {
       const { term, verdict } = requiredFail;
@@ -225,4 +230,19 @@ export function check(action: Action, state: GateState, policy: GatePolicy): Gat
     return { kind: "stop", hardline: "H5", reason: "Cart verification failed twice for the same product" };
   }
   return { kind: "allow" };
+}
+
+const SIZE = /^(?:XXS|XS|S|M|L|XL|XXL|XXXL)$/;
+/** "S", "Size: S", "Accessory size: S (UK 2-5)", "Black / S" → "S"; undefined when no clothing size is given. */
+export function sizeOf(title: string | undefined): string | undefined {
+  const named = title?.match(/\bsize\s*:\s*([A-Za-z]{1,4})\b/i)?.[1]?.toUpperCase();
+  if (named && SIZE.test(named)) return named;
+  const parts = (title ?? "").split(/\s*[/|]\s*|\s+-\s+/).map((part) => part.trim().toUpperCase());
+  return parts.find((part) => SIZE.test(part));
+}
+
+/** A size the person stated in the task ("size M", "M码", "S 码"). */
+export function sizeInTask(task: string | undefined): string | undefined {
+  const match = task?.match(/\bsize\s*(XXS|XS|S|M|L|XL|XXL)\b/i) ?? task?.match(/(?:^|[^A-Za-z])(XXS|XS|S|M|L|XL|XXL)\s*码/i);
+  return match?.[1]?.toUpperCase();
 }
