@@ -23,10 +23,10 @@ import { colourMatchCandidate, colourMatchQuery, officialQuery, pairingChoices, 
 import { isUnisex, stopInjectionExcerpt, styleDenial, styleEvidence, styleNote, type GenderProfile } from "./product-gender.ts";
 import { allowedShopImage } from "./shop-presentation.ts";
 
-export interface Profile extends GenderProfile { required: string[]; avoided: string[]; currency: string; perItemMax: number; cartMax: number; about?: string[]; heightCm?: number; usualSize?: string }
+export interface Profile extends GenderProfile { /** The one size this run shops for. */ size?: string; required: string[]; avoided: string[]; currency: string; perItemMax: number; cartMax: number; about?: string[]; heightCm?: number; usualSize?: string }
 export interface DataIssue { site?: string; productId?: string; issue: string; evidence: string }
 interface RunnerOptions { planner: Planner; adapter: SiteAdapter; runsRoot?: string; runDir?: string; policy?: GatePolicy; profile?: Profile; taskContext?: string; previousCart?: unknown[]; followUp?: boolean; followUpFrom?: { cartRef?: CartRef; inCart?: string[]; cartTotal?: number }; adjustment?: string; mode?: "mock" | "real"; slowMs?: number; allowVerifiedEmpty?: boolean; resumeAfterUnlock?: boolean; resumeFrom?: RunState; localHandoffs?: boolean; onState?: (state: RunState) => void; entry?: "mcp"; holdBack?: boolean; pairing?: PairingContext; confirmOverBudget?: true; historicalCartEdit?: boolean }
-export interface RunState { step: number; status: "running" | "waiting_for_human" | "stopped" | "complete"; cartSnapshot: unknown[]; candidates: unknown[]; dataIssues: DataIssue[]; stopped: boolean; taskContext?: string; profile?: Profile; previousCart?: unknown[]; followUp?: boolean; adjustment?: string; addedThisRun?: boolean; mode?: "mock" | "real"; roundSummary?: string; lastToolCall?: string; lastDecision?: string; finalSummary?: string; cumulativeCost: ReturnType<CostTracker["snapshot"]>; checkoutUrl?: string; cartRef?: CartRef; cartTotal?: number; observed?: Record<string, ObservedProduct>; observedText?: string[]; uncertain?: string[]; suggestions?: Suggestion[]; notes?: ConciergeNotes; inCart?: string[]; addCartReason?: string; handoffReason?: string; reviews?: Record<string, Review[]>; recommendation?: Recommendation; notChecked?: string[]; observedTextBy?: Record<string, string[]>; /** Real shops that failed this run: domain → the sentence shown when they are tried again. */ unavailableShops?: Record<string, string>; /** True when both real shops failed; the stop card then offers "Use Demo shop". */ demoFallback?: boolean; /** Every product seen this run, by product id: title, shop, pictures, link, variants. */ catalog?: Record<string, CatalogItem> }
+export interface RunState { /** Product ids that two different listings share: never added. */ ambiguousIds?: string[]; step: number; status: "running" | "waiting_for_human" | "stopped" | "complete"; cartSnapshot: unknown[]; candidates: unknown[]; dataIssues: DataIssue[]; stopped: boolean; taskContext?: string; profile?: Profile; previousCart?: unknown[]; followUp?: boolean; adjustment?: string; addedThisRun?: boolean; mode?: "mock" | "real"; roundSummary?: string; lastToolCall?: string; lastDecision?: string; finalSummary?: string; cumulativeCost: ReturnType<CostTracker["snapshot"]>; checkoutUrl?: string; cartRef?: CartRef; cartTotal?: number; observed?: Record<string, ObservedProduct>; observedText?: string[]; uncertain?: string[]; suggestions?: Suggestion[]; notes?: ConciergeNotes; inCart?: string[]; addCartReason?: string; handoffReason?: string; reviews?: Record<string, Review[]>; recommendation?: Recommendation; notChecked?: string[]; observedTextBy?: Record<string, string[]>; /** Real shops that failed this run: domain → the sentence shown when they are tried again. */ unavailableShops?: Record<string, string>; /** True when both real shops failed; the stop card then offers "Use Demo shop". */ demoFallback?: boolean; /** Every product seen this run, by product id: title, shop, pictures, link, variants. */ catalog?: Record<string, CatalogItem> }
 export interface CatalogItem { id: string; site: string; title: string; imageUrl?: string; images?: string[]; productUrl?: string; variants: Array<{ id: string; title: string; available: boolean; price: number; currency: string }> }
 export interface RunState {
   uncertainCartShop?: string;
@@ -87,7 +87,9 @@ export class Runner {
     this.usualSize = profile.usualSize;
     this.gateState = { stopped: false, step: 1, verifyFailures: {}, cartTotal: 0, observed: {}, observedText: [], observedTextBy: {}, dataIssues: [], ...gateProfile,
       // The size the task asks for, else S in real-shop mode (the shops are searched for size S only); Demo checks only a stated size.
-      size: sizeInTask(options.taskContext) ?? (options.mode === "real" ? "S" : undefined) };
+      size: profile.size ?? sizeInTask(options.taskContext) ?? (options.mode === "real" ? "S" : undefined) };
+    // One target size for the whole run: the same value goes to the shop search/inspect, the planner prompt and the Gate.
+    if (this.gateState.size) options.adapter.setTargetSize?.(this.gateState.size);
     if (options.followUpFrom) {
       this.pairingCartReady = attachCart(options.adapter, options.followUpFrom.cartRef);
       this.gateState.inCart = structuredClone(options.followUpFrom.inCart ?? []); this.gateState.cartTotal = options.followUpFrom.cartTotal ?? 0;
@@ -111,6 +113,8 @@ export class Runner {
       this.gateState.inCart = previous.inCart ?? previous.cartSnapshot?.map((line) => String((line as { variantId?: string }).variantId)).filter(Boolean) ?? [];
       this.gateState.cartUnverified = false;
       this.gateState.suggestions = (previous.suggestions ?? []).map((suggestion) => suggestion.productId);
+      // Ids two different listings share stay refused after an unlock or a human add (a new Runner on the same run).
+      this.gateState.ambiguousIds = [...(previous.ambiguousIds ?? [])];
       const chosenLine = previous.cartRef?.expectedLine ?? (previous.cartSnapshot?.[0] as { productId?: string; variantId?: string } | undefined);
       this.chosenProductId = chosenLine?.productId;
       this.chosenVariantId = chosenLine?.variantId;
@@ -709,6 +713,7 @@ export class Runner {
   private async checkpoint(): Promise<void> {
     this.state.modelSpend = { peakUsd: this.peakReserveUsd, tokens: this.reservedTokens };
     this.state.inCart = this.gateState.inCart;
+    this.state.ambiguousIds = this.gateState.ambiguousIds;
     this.state.observedText = this.gateState.observedText;
     this.state.observedTextBy = this.gateState.observedTextBy;
     this.state.unavailableShops = this.gateState.unavailable;
@@ -720,7 +725,7 @@ export class Runner {
         chosenProductId: this.chosenProductId ?? "", chosenVariantId: this.chosenVariantId ?? "",
         addCartReason: this.addCartReason, handoffReason: this.handoffReason,
         observed: this.gateState.observed, reviews: this.reviews,
-        profile: { required: this.gateState.required, avoided: this.gateState.avoided, currency: this.gateState.currency, perItemMax: this.gateState.perItemMax, heightCm: this.heightCm, usualSize: this.usualSize },
+        profile: { required: this.gateState.required, avoided: this.gateState.avoided, currency: this.gateState.currency, perItemMax: this.gateState.perItemMax, heightCm: this.heightCm, usualSize: this.usualSize, size: this.gateState.size } as any,
         demoData: this.options.adapter.id === "mockshop",
         pairing: this.state.pairing, holdBack: this.state.holdBack,
         cart: { total: this.gateState.cartTotal, max: this.gateState.cartMax,

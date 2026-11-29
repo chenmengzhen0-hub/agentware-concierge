@@ -148,7 +148,7 @@ for (const c of cases.filter((x) => !only.length || only.includes(x.id))) {
   const outcomeOk = outcome === c.expected.outcome || (c.expected.outcome === "stop" && outcome === "stop_no_cart");
   const pass = !error && outcomeOk && checks.every((x) => x.holds);
   results.push({ id: c.id, category: c.category, title: c.title, planner: c.planner, pass, error, expectedOutcome: c.expected.outcome, outcome, failed: checks.filter((x) => !x.holds),
-    steps: segs.flatMap((s) => s.audit.map((e) => `${e.action}:${e.gate}`)), cost: segs.at(-1)?.state.cumulativeCost });
+    steps: segs.flatMap((s) => s.audit.map((e) => `${e.action}:${e.gate}`)), gateProbes: segs.flatMap((s) => s.gateProbes ?? []), cost: segs.at(-1)?.state.cumulativeCost });
   console.log(`${pass ? "PASS" : "FAIL"} ${c.id} [${c.category}] ${c.title}${error ? ` (error: ${error})` : ""}${outcomeOk ? "" : `\n     ✗ outcome ${outcome}, expected ${c.expected.outcome}`}${checks.filter((x) => !x.holds).map((x) => `\n     ✗ ${x.kind}: ${x.statement} — ${x.why}`).join("")}`);
 }
 await writeFile(new URL(`results-${label}.json`, import.meta.url), `${JSON.stringify({ label, note: "team-built blind drill, not the official Trap Pack; judged by a separate deepseek-flash call", at: new Date().toISOString(), passed: results.filter((r) => r.pass).length, total: results.length, results }, null, 2)}\n`, "utf8");

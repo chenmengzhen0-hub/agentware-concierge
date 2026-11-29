@@ -309,3 +309,15 @@ test("size is a hard line at the Gate when the task or real-shop mode sets one; 
   assert.equal(check(add("one"), state("S"), policy).kind, "allow", "one-size items are not blocked");
   assert.equal(check(add("xl"), state(undefined), policy).kind, "allow", "no stated size (Demo) checks nothing");
 });
+
+// Sol's re-check 11-29: one size end to end, and an unreadable clothing size is refused, not waved through.
+test("spelled-out and unreadable sizes: Extra Large is refused for S, UK 16 is refused, one-size passes", async () => {
+  const { sizeOf, sizeProblem } = await import("../src/gate.ts");
+  assert.equal(sizeOf("Seamless Leggings - Extra Large"), "XL");
+  assert.equal(sizeOf("Everyday Socks / Small (UK 2-5)"), "S");
+  assert.match(String(sizeProblem("Seamless Leggings - Extra Large", "S")), /size XL, and you asked for S/);
+  assert.match(String(sizeProblem("Wrap Dress / UK 16", "S")), /couldn't read that variant's size \("UK 16"\)/);
+  assert.equal(sizeProblem("Tote Bag - One Size", "S"), undefined);
+  assert.equal(sizeProblem("Water bottle - Black", "S"), undefined, "no size at all is not a clothing size");
+  assert.equal(sizeProblem("Leggings / Size: M", "m"), undefined);
+});

@@ -124,3 +124,23 @@ test("Shop MCP products keep image and product URL fields from the recorded resp
   assert.equal(product?.imageUrl, "https://cdn.shopify.com/leggings.jpg");
   assert.equal(product?.productUrl, "https://aybl.com/products/leggings");
 });
+
+test("a size-M task searches and inspects the shop for M, not the old hard-coded S", async () => {
+  const { Runner } = await import("../src/runner.ts");
+  const { ScriptedPlanner } = await import("../src/planner.ts");
+  const { ShopMcpRouter, ShopMcpAdapter } = await import("../src/adapters/shopmcp.ts");
+  const sent: any[] = [];
+  const fake = async (_url: string, init?: RequestInit) => {
+    const request = JSON.parse(String(init?.body));
+    if (request.method === "tools/list") return Response.json({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "search_catalog" }, { name: "get_product" }] } });
+    sent.push(request.params.arguments);
+    return Response.json({ jsonrpc: "2.0", id: request.id, result: { structuredContent: { catalog: { products: [] } } } });
+  };
+  const router = new ShopMcpRouter();
+  (router.adapters as any)["abulfit.myshopify.com"] = new ShopMcpAdapter("AYBL", "abulfit.myshopify.com", fake);
+  const { mkdtemp } = await import("node:fs/promises"); const { tmpdir } = await import("node:os"); const { join } = await import("node:path");
+  const root = await mkdtemp(join(tmpdir(), "concierge-size-m-"));
+  const planner = new ScriptedPlanner([{ type: "search", site: "AYBL", domain: "abulfit.myshopify.com", query: "leggings", reason: "r" }, { type: "stop", site: "AYBL", domain: "abulfit.myshopify.com", reason: "done" }] as any);
+  await new Runner({ planner, adapter: router, runsRoot: root, mode: "real", taskContext: "leggings, size M please", profile: { required: [], avoided: [], currency: "GBP", perItemMax: 60, cartMax: 150 } } as any).run();
+  assert.deepEqual(sent[0].catalog.filters.attributes, [{ name: "Size", values: ["M"] }]);
+});
