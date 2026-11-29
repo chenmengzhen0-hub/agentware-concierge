@@ -6,7 +6,7 @@ import { hasTerm, sizeInTask } from "./gate.ts";
 import { inferGender } from "./product-gender.ts";
 import { isSizeFree, shoppingCategory, usesNumericSizes } from "./knowledge/categories.ts";
 
-const otherRecipient = /男朋友|老公|女朋友|老婆|(?:给|替|帮)(?:他|她|我?(?:爸|妈|父亲|母亲|朋友|家人|儿子|女儿|哥哥|弟弟|姐姐|妹妹)|别人)|他(?:的|穿)|\bfor\s+(?:him|her|someone else|(?:my|a)\s+(?:partner|boyfriend|girlfriend|husband|wife|friend|dad|mom|mum|father|mother|son|daughter|brother|sister|child))\b/i;
+const otherRecipient = /男朋友|老公|女朋友|老婆|(?:给|替|帮|送)\s*(?:他|她|别人|(?:我|你|他|她)?(?:的)?\s*(?:爸|妈|父亲|母亲|朋友|家人|儿子|女儿|哥哥|弟弟|姐姐|妹妹|丈夫|先生|爱人|伴侣|对象|男友|女友|妻子|太太|同事|同学|室友|老板|闺蜜|兄弟|孩子|宝宝|爷爷|奶奶|外公|外婆|侄子|侄女|外甥))|他(?:的|穿)|\bfor\s+(?:him|her|someone(?: else)?|(?:my|a|our|their|his|her)\s+(?:partner|boyfriend|girlfriend|husband|wife|friend|dad|mom|mum|father|mother|son|daughter|brother|sister|child(?:ren)?|colleague|co-?worker|boss|roommate|flatmate|kids?|baby|grandma|grandpa|grandmother|grandfather|nephew|niece))\b/i;
 const selfRecipient = /(?:给|替|为)(?:我)?自己|\bfor (?:myself|me)\b/i;
 
 export function shopsForSomeoneElse(task: string): boolean {

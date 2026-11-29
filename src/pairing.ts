@@ -5,6 +5,7 @@ import type { ShopKnowledge } from "./adapters/types.ts";
 import { shoppingCategory } from "./knowledge/categories.ts";
 import { candidateRanking } from "./recommendation.ts";
 import { styleEvidence } from "./product-gender.ts";
+import { unknownDemoItemStop } from "./stop-reasons.ts";
 import type { Profile } from "./runner.ts";
 
 export type MatchKind = "same_series" | "colour_match" | "category_match";
@@ -12,6 +13,7 @@ interface PairItem { name: string; colour?: string; size?: string; shop: string;
 export interface PairingContext { items: PairItem[]; request: string; category: string; shop: string; remaining: number }
 
 export function isPairingRequest(task: string): boolean {
+  task = task.replace(/\b(?:a\s+)?couple\s+of\b|\bmatch(?:ing)?\s+(?:(?:my|your|the|their|his|her|our|this|that)\s+)?(?:budget|price|size|description)\b/gi, " ");
   // A matching set is a new task when no wording points to an existing piece.
   const pointsToExisting = /这[件个条双]|配[一两]?[条件双]|同款|刚才(?:的)?那[件个条双]|\b(?:to match the last one|goes with|go with|pair with|to go with|matching\s+(?:this|that|my|your)\s+\w+)\b/i.test(task);
   if (!pointsToExisting && /(?:一套|整套|全新)|\b(?:matching|match)\b[^.!?]*\bset\b|\b(?:new|fresh)\b[^.!?]*\boutfit\b/i.test(task)) return false;
@@ -19,10 +21,10 @@ export function isPairingRequest(task: string): boolean {
 }
 
 const categories = [
-  [/shorts|短裤/i, "shorts"], [/leggings?|瑜伽裤|紧身裤|裤子|长裤|pants|trousers/i, "leggings"],
-  [/sports bras?|运动内衣|运动文胸|文胸/i, "sports bra"],
-  [/hoodies|hoodie|卫衣|连帽|帽衫/i, "hoodie"], [/tops?|上衣|背心|t-?shirts?|tee/i, "top"],
-  [/skirts?|裙/i, "skirt"], [/socks?|袜/i, "socks"],
+  [/\bshorts\b|短裤/i, "shorts"], [/\b(?:leggings?|pants|trousers)\b|瑜伽裤|紧身裤|裤子|长裤/i, "leggings"],
+  [/\bsports bras?\b|运动内衣|运动文胸|文胸/i, "sports bra"],
+  [/\bhoodies?\b|卫衣|连帽|帽衫/i, "hoodie"], [/\b(?:tops?|t-?shirts?|tees?)\b|上衣|背心/i, "top"],
+  [/\bskirts?\b|裙/i, "skirt"], [/\bsocks?\b|袜/i, "socks"],
 ] as const;
 
 export function pairingTarget(request: string): string {
@@ -30,10 +32,30 @@ export function pairingTarget(request: string): string {
     request.split(/\b(?:to go with|goes with|go with|pair with|to match|matching (?=(?:this|that|these|those|my|your)\b))\b|搭配(?=这|那)/i)[0]!).trim();
 }
 
-function requestedCategory(request: string, anchor?: string): string {
-  const target = pairingTarget(request);
-  return categories.find(([pattern]) => pattern.test(target))?.[1] ??
-    (isPairingRequest(request) && anchor ? categories.find(([pattern]) => pattern.test(anchor))?.[1] : undefined) ?? (target || request);
+function categoryTarget(request: string): string {
+  const target = pairingTarget(request)
+    .replace(/\bfor\s+.+$/i, "")
+    .replace(/^(?:给|帮|替|送)[^，,]*?(?:买|找|挑|选)\s*/, "")
+    .replace(/^(?:给|帮|替|送)[^，,]+$/, "")
+    .replace(/\s+that$/i, "")
+    .replace(/[,，]?\s*\b(?:in\s+)?size\s+[\w.]+\b.*$/i, "")
+    .replace(/^(?:(?:find|add|get|buy|show)\s+)?(?:me\s+)?(?:an?\s+)?(?:matching|couple)\s+(?=\S)/i, "")
+    .replace(/^(?:(?:find|add|get|buy|show)\s+)?(?:me\s+)?(?:an?\s+)?/i, "")
+    .trim()
+    .replace(/^(one|piece|match|something|matching one)\s+in\s+[^,]+$/i, "$1");
+  return implicitPiece.test(target) ? target : target.replace(/^(?:同款|情侣款|情侣|搭配|配套的?)\s*/, "");
+}
+
+const implicitPiece = /^(?:one|match|matching(?: piece| one)?|couple|piece|something(?: matching)?|同款|情侣款?|配套的?|搭配|配[一两]?[条件双]|找个配套的|(?:和|跟)?刚才(?:的)?那[件个条双](?:一样|配|情侣款?)?|这[件个条双]|配成一对)?[.!。！?？]*$/i;
+const realCategory = (target: string) => categories.find(([pattern]) => pattern.test(target))?.[1] ?? shoppingCategory(target);
+export const matchesPairingCategory = (pair: PairingContext, title: string) =>
+  realCategory(title) === pair.category || Boolean(categories.find(([, name]) => name === pair.category)?.[0].test(title));
+
+export function pairingCategoryStop(pair: PairingContext, shop = shopKnowledge(pair.shop)): string | undefined {
+  if (shop?.catalog) return Object.hasOwn(shop.catalog, pair.category) ? undefined :
+    unknownDemoItemStop(shop.label ?? shop.domain, pair.category, Object.keys(shop.catalog));
+  if (realCategory(pair.category) !== pair.category && shoppingCategory(pair.category) !== pair.category)
+    return pair.category ? `${shop?.label ?? shopLabel(pair.shop)} doesn't sell ${pair.category}.` : "Tell me what you want to pair with your cart.";
 }
 
 const colourWord = /\b(?:black|white|navy|blue|grey|gray|green|olive|red|pink|purple|brown|beige|cream|ivory|teal|orange|yellow|stone|oat|espresso|charcoal|burgundy|moss|sand|chocolate|plum)\b/i;
@@ -76,15 +98,19 @@ export function pairingContext(state: any, request: string): PairingContext {
     const name = product?.title || line.title || "cart item";
     const variantTitle = product?.variants?.find((v: { id: string }) => v.id === line.variantId)?.title || line.variantTitle;
     // The handed-off line keeps its own size; a size asked for the new piece never relabels it.
-    const size = variantTitle?.match(/\bsize:\s*([^/]+?)\s*(?:\/|$)/i)?.[1];
+    const size = sizeOf(variantTitle);
     return { name, colour: itemColour(name, variantTitle), ...(size && { size }), shop: shopLabel(shop), price: line.unitPrice, currency: line.currency };
   });
-  const target = pairingTarget(request);
+  const target = categoryTarget(request);
+  const implicit = implicitPiece.test(target);
+  const anchor = items[0]?.name ?? "";
   const category = shop === "mock.shop" && items.length
-    ? shoppingCategory(target) ?? (!target || /^(?:find|add|get|buy)?\s*(?:me\s+)?(?:a\s+)?(?:something|a match|matching piece|something matching)?\s*$|^(?:配套|搭配|配套的|找个配套的|配一件)$/i.test(target)
-      ? (shoppingCategory(items[0]!.name) === "t-shirts" ? "sweatpants" : "")
-      : target)
-    : requestedCategory(request, items[0]?.name);
+    ? implicit
+      ? /^(?:one|match|matching one|同款|情侣款?|配[一两]?[条件双])[.!。！?？]*$/i.test(target)
+        ? shoppingCategory(anchor) ?? ""
+        : shoppingCategory(anchor) === "t-shirts" ? "sweatpants" : ""
+      : shoppingCategory(target) ?? target
+    : realCategory(target) ?? (implicit ? realCategory(anchor) ?? "" : target);
   return { items, request, category, shop, remaining: Math.max(0, Number((state.profile?.cartMax - (state.cartTotal ?? 0)).toFixed(2))) };
 }
 
@@ -125,12 +151,11 @@ Second choice: inspect a colour/style match, ideally cheaper; show it as Runner-
 
 export function pairingChoices(pair: PairingContext, observed: Record<string, ObservedProduct>,
     profile: Profile, inCart: string[] = [], shop = shopKnowledge(pair.shop)) {
-  const categoryPattern = categories.find(([, name]) => name === pair.category)?.[0];
   const listing = shop?.catalog?.[pair.category];
   const targetSize = profile.size ?? (shop?.catalog || profile.sizeClarification ? undefined : "S");
   const rank = candidateRanking(pairingTarget(pair.request), { ...profile, size: targetSize, perItemMax: Infinity, cartMax: Infinity }).rank;
   const choices = Object.entries(observed).flatMap(([productId, product]) => {
-    if (shop?.catalog ? !listing?.title.test(product.title ?? "") : categoryPattern && !categoryPattern.test(product.title ?? "")) return [];
+    if (shop?.catalog ? !listing?.title.test(product.title ?? "") : !matchesPairingCategory(pair, product.title ?? "")) return [];
     const ranked = rank({ ...product, id: productId, title: product.title ?? "", description: product.attributes.join(" "),
       variants: product.variants.map(variant => ({ ...variant, title: variant.title ?? "" })) });
     return product.variants.flatMap(variant => {

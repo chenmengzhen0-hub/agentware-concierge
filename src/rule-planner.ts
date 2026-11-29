@@ -2,7 +2,7 @@ import type { Action } from "./actions.ts";
 import type { PlanningShop, Product, ShopKnowledge } from "./adapters/types.ts";
 import { productKey, type ObservedProduct } from "./gate.ts";
 import { isSizeFree, shoppingCategory, usesNumericSizes } from "./knowledge/categories.ts";
-import { isPairingRequest, officialQuery, pairingChoices, pairingTarget, seriesName, type PairingContext } from "./pairing.ts";
+import { isPairingRequest, officialQuery, pairingCategoryStop, pairingChoices, pairingTarget, seriesName, type PairingContext } from "./pairing.ts";
 import { addBudget } from "./add-budget.ts";
 import type { Planner, PlannerFeedback } from "./planner.ts";
 import { taskProfile } from "./preferences.ts";
@@ -46,8 +46,8 @@ export class RulePlanner implements Planner {
     if (adjustmentOnly && profile.sizeClarification) return stop(anchor, profile.sizeClarification);
     if (!category && catalog)
       return stop(anchor, unknownDemoItemStop(anchor.label ?? anchor.domain, target, Object.keys(catalog)));
-    if (pairing && category && catalog && !Object.hasOwn(catalog, category))
-      return stop(anchor, unknownDemoItemStop(anchor.label ?? anchor.domain, category, Object.keys(catalog)));
+    const unsupportedPair = pairing && pairingCategoryStop(pairing, anchor);
+    if (unsupportedPair) return stop(anchor, unsupportedPair);
     if (last?.action.type === "verify_cart") {
       if (last.gate !== "allow") return stop(lastShop, last.reason);
       const resuming = last.action.reason.startsWith("After unlocking");
