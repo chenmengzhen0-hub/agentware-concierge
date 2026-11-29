@@ -368,6 +368,8 @@ const server = createServer(async (request, response) => {
       const profile = resolveProfile({ ...body, task }, preferences.get());
       const holdBack = body.holdBack === true;
       let result;
+      // Exception (documented in README): a keyless "goes with this" may continue a real-shop cart that a keyed run
+      // already handed off, with the fixed pairing flow at that same shop. Every other keyless path is Demo only.
       if (!body.useDemo && isPairingRequest(task)) {
         const generation = clearGeneration; const latest = await latestRun();
         const state = generation === clearGeneration ? latest.state : undefined;
@@ -385,6 +387,8 @@ const server = createServer(async (request, response) => {
       const body = await readJsonBody(request); const addition = typeof body.message === "string" ? body.message.trim() : "";
       const generation = clearGeneration; let latest = await latestRun(); if (generation !== clearGeneration) latest = await latestRun(); const state = latest.state;
       if (!addition || !state?.taskContext) return json(response, 400, { accepted: false, reason: "Tell me what to change after a completed task." });
+      if ((!apiKeys.config() || process.env.MODEL === "scripted") && state.mode === "real")
+        return json(response, 409, { accepted: false, reason: "Without a model key the concierge only works on the Demo shop. Add a key under Model to keep adjusting a real-shop cart." });
       const pairing = isPairingRequest(addition) && state.status === "waiting_for_human" && Boolean(state.cartSnapshot?.length);
       const local = latest.runDir ? readActiveCart(runsRoot, latest.runDir, state.cartRef) : undefined;
       if (pairing && (!local?.cartId || local.shop !== state.cartRef?.shop)) return json(response, 409, { accepted: false, reason: "I can't restore your last cart. Re-check it before adding a match." });
