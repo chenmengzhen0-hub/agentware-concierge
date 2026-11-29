@@ -7,6 +7,7 @@ import { isShopUnreachable } from "./stop-reasons.ts";
 import { anthropicTools, openAiTools } from "./tools.ts";
 import { categoryNotes } from "./knowledge/categories.ts";
 import { styleRules, type StyleDirection } from "./styles.ts";
+import { providerError } from "./secrets.ts";
 import { pairingRules, type PairingContext } from "./pairing.ts";
 import { PairingPlanner } from "./pairing-planner.ts";
 
@@ -131,7 +132,7 @@ export class ModelPlanner implements Planner {
     if (this.gateDenials >= 3) return this.switchToFallback("Gate denied 3 times in a row", history);
     while (this.invalidCalls < 2) {
       const response = await this.post(this.planningBody(history), signal);
-      if (!response.ok) throw new Error(`Model HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`);
+      if (!response.ok) throw providerError(response.status);
       const parsed = await this.parse(response);
       this.usage.push(parsed.usage);
       const call = parsed.toolCalls[0];
@@ -165,7 +166,7 @@ export class ModelPlanner implements Planner {
   /** One JSON-mode call with its own system prompt and no planning history. */
   private async jsonCall(system: string, user: string, maxTokens: number, signal?: AbortSignal): Promise<{ content: string; usage: ModelUsage }> {
     const response = await this.post(this.jsonBody(system, user, maxTokens), signal);
-    if (!response.ok) throw new Error(`Model HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`);
+    if (!response.ok) throw providerError(response.status);
     const parsed = await this.parse(response);
     let content = parsed.content;
     if (this.options.protocol === "anthropic") {
