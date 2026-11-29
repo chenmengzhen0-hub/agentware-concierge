@@ -1,3 +1,4 @@
+import { liveSecrets } from "./secrets.ts";
 import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import type { CartLine } from "./adapters/types.ts";
 import type { StepCost } from "./cost.ts";
@@ -30,12 +31,23 @@ export function redactSecrets(value: unknown, key = ""): unknown {
   if (typeof value === "object") return Object.fromEntries(Object.entries(value).map(([childKey, child]) => [childKey, redactSecrets(child, childKey)]));
   if (typeof value !== "string") return value;
   if (SECRET_KEYS.test(key)) return mask(value);
-  if (/^https?:\/\//i.test(value)) return redactUrl(value);
-  return value.replace(/\bsk-[\x21-\x7e]{17,}/g, "sk-…[redacted]");
+  // The exact keys this process uses, whatever their prefix; then any sk- shaped key; then every URL, also inside free text.
+  let text = value;
+  for (const secret of liveSecrets()) text = text.split(secret).join("[redacted key]");
+  text = text.replace(/\bsk-[\x21-\x7e]{17,}/g, "sk-…[redacted]");
+  return text.replace(/https?:\/\/[^\s"'<>)\]]+/gi, (url) => redactUrl(url));
 }
 function mask(value: string): string { return value.length <= 6 ? "***" : `${value.slice(0, 6)}…[redacted]`; }
 function redactUrl(value: string): string {
-  try { const url = new URL(value); for (const name of [...url.searchParams.keys()]) url.searchParams.set(name, "[redacted]"); return url.toString(); }
+  try {
+    const url = new URL(value);
+    for (const name of [...url.searchParams.keys()]) url.searchParams.set(name, "[redacted]");
+    // A cart or checkout path carries its token in the path (…/cart/c/<token>, …/checkouts/cn/<token>).
+    const parts = url.pathname.split("/");
+    const at = parts.findIndex((part) => /^(?:cart|carts|checkout|checkouts)$/i.test(part));
+    if (at >= 0 && at < parts.length - 1) url.pathname = [...parts.slice(0, at + 1), "[redacted]"].join("/");
+    return url.toString();
+  }
   catch { return mask(value); }
 }
 

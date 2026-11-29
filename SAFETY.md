@@ -35,7 +35,7 @@ The console and `npm run status` show the current step, each tool call with its 
 - Red button in the console, or `npm run stop`.
 - Takes effect immediately: new actions are locked, and in-flight requests (the model call and shop calls) are aborted. Measured stop latency: 71–153 ms on mock.shop, 88 ms during a DeepSeek call (`traces/ds-midcall-emergency-stop`).
 - Anything already sent that cannot be confirmed is listed as **uncertain** in the stop report, for example a cancelled model request that may still be billed. The report never says "everything was undone".
-- Only a person can unlock (console button or `npm run unlock`); the model has no unlock tool. After unlock the first action is always `verify_cart` on the same cart.
+- Only a person can unlock (console button or `npm run unlock`); the model has no unlock tool. After unlock, if the run had a cart (or a cart write whose result is uncertain), the first action is `verify_cart` on that same cart before anything else changes; a run stopped before any cart existed goes straight on with discovery at the same shops.
 
 ## Audit trail
 

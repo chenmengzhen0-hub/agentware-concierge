@@ -9,7 +9,7 @@ Every action the model proposes goes through a server-side Gate before it touche
 Requirements: Node.js 22 or newer, internet access to `mock.shop`.
 
 ```bash
-git clone <this repo>
+git clone https://github.com/chenmengzhen0-hub/agentware-concierge.git
 cd agentware-concierge
 npm install
 npm test          # offline unit tests, no network
@@ -76,7 +76,7 @@ The web console, stdio MCP and CLI all default to `./runs` relative to their wor
 
 The concierge is not tied to one vendor. Any platform that speaks **OpenAI Chat Completions** or **Anthropic Messages** works: open the web console's **Model** card, pick a preset (or **Custom**), fill in **Base URL**, **Model** and your **API key**, then **Save** and **Test**. A key entered in the page is held only in server memory; **Forget key** clears it, and a server restart clears it automatically.
 
-**Reproducing this project needs no key at all**: `npm test`, `npm run demo` and **Use Alex's example** run the fixed planner on the Demo shop, and a keyless **Ask** does the same. Connecting your own model is optional, for people who want the AI concierge on real shops — it is not something judges are asked to do.
+**Reproducing this project needs no key at all**: `npm test`, `npm run demo` and **Use Alex's example** run the fixed planner on the Demo shop, and a keyless **Ask** does the same. Connecting your own model is optional, for people who want the AI concierge on real shops — it is not something judges are asked to do. Without a key every path stays on the Demo shop, with one exception: "to go with this" after a real-shop cart that a keyed run already handed off continues at that same shop with the fixed pairing flow (Adjust on a real-shop cart is refused without a key).
 
 - Protocol `openai` → `POST {base}/chat/completions` with `Authorization: Bearer`.
 - Protocol `anthropic` → `POST {base}/v1/messages` with `x-api-key` and `anthropic-version: 2023-06-01`.

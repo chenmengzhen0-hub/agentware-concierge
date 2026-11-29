@@ -1,3 +1,4 @@
+import { registerSecret } from "./secrets.ts";
 export interface ModelConfig { protocol: "openai" | "anthropic"; baseUrl: string; model: string; apiKey: string }
 
 export interface ApiKeyStatus {
@@ -17,6 +18,7 @@ export function validateApiKey(input: unknown): string {
   if (value.length < 20 || value.length > 200 || !/^[\x21-\x7e]+$/.test(value)) {
     throw new Error("API key must be 20–200 visible ASCII characters");
   }
+  registerSecret(value);
   return value;
 }
 

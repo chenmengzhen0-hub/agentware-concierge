@@ -283,3 +283,29 @@ test("a scripted add of a 'not cotton' product never reaches the shop adapter an
   assert.equal(state.cartTotal, 0);
   assert.deepEqual(state.cartSnapshot, []);
 });
+
+// Sol's review 11-29 (P1①): size was not checked at all — a product with only an XL variant could be added for a size-S person.
+test("size is a hard line at the Gate when the task or real-shop mode sets one; unreadable or unstated sizes are not blocked", async () => {
+  const { sizeInTask, sizeOf } = await import("../src/gate.ts");
+  assert.equal(sizeOf("Seamless Leggings - Black / Size: XL"), "XL");
+  assert.equal(sizeOf("Everyday Crew Socks (3 Pack) - White / Accessory size: S (UK 2-5)"), "S");
+  assert.equal(sizeOf("S"), "S");
+  assert.equal(sizeOf("One size"), undefined);
+  assert.equal(sizeInTask("leggings, size M please"), "M");
+  assert.equal(sizeInTask("要M码的瑜伽裤"), "M");
+  assert.equal(sizeInTask("long socks"), undefined);
+  const observed = { p: { attributes: ["leggings"], variants: [
+    { id: "xl", title: "Black / Size: XL", available: true, price: 30, currency: "GBP" },
+    { id: "one", title: "One size", available: true, price: 30, currency: "GBP" },
+    { id: "s", title: "Black / Size: S", available: true, price: 30, currency: "GBP" },
+  ] } } as any;
+  const state = (size?: string) => ({ stopped: false, step: 2, verifyFailures: {}, cartTotal: 0, perItemMax: 60, cartMax: 150, currency: "GBP", required: [], avoided: [], observed, inCart: [], cartUnverified: false, size }) as any;
+  const add = (variantId: string) => ({ type: "add_cart", site: "AYBL", domain: "abulfit.myshopify.com", productId: "p", variantId, quantity: 1, unitPrice: 30, currency: "GBP", reason: "t" }) as any;
+  const policy = { sites: { "abulfit.myshopify.com": { allowedActions: ["search", "inspect", "add_cart", "verify_cart", "prepare_checkout"] } }, maxSteps: 60 } as any;
+  const denied = check(add("xl"), state("S"), policy);
+  assert.equal(denied.kind, "deny");
+  assert.match((denied as any).reason, /size XL, and you asked for S/);
+  assert.equal(check(add("s"), state("S"), policy).kind, "allow");
+  assert.equal(check(add("one"), state("S"), policy).kind, "allow", "one-size items are not blocked");
+  assert.equal(check(add("xl"), state(undefined), policy).kind, "allow", "no stated size (Demo) checks nothing");
+});

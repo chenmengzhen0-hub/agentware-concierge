@@ -9,7 +9,7 @@ import { conciergeNotes, type ConciergeNotes } from "./concierge-notes.ts";
 import { CostTracker } from "./cost.ts";
 import { computeChecks, formatChecks } from "./data-checks.ts";
 import { humanizeGateStop, shopUnreachable, shopsUnreachable, stopReason } from "./stop-reasons.ts";
-import { check, excerptsOf, foldWhitespace, handoffAllowed, PAGE_HARDLINES, productKey, type GatePolicy, type GateState, type ObservedProduct } from "./gate.ts";
+import { check, excerptsOf, foldWhitespace, handoffAllowed, PAGE_HARDLINES, productKey, sizeInTask, type GatePolicy, type GateState, type ObservedProduct } from "./gate.ts";
 import { SuggestedAddPlanner, type Planner, type PlannerFeedback } from "./planner.ts";
 import { calculateModelCost, loadPricing, priceForModel, SpendCapError, type ModelUsage, type SpendReserve } from "./pricing.ts";
 import { buildRecommendation, type Recommendation } from "./recommendation.ts";
@@ -85,7 +85,9 @@ export class Runner {
     this.about = about;
     this.heightCm = profile.heightCm;
     this.usualSize = profile.usualSize;
-    this.gateState = { stopped: false, step: 1, verifyFailures: {}, cartTotal: 0, observed: {}, observedText: [], observedTextBy: {}, dataIssues: [], ...gateProfile };
+    this.gateState = { stopped: false, step: 1, verifyFailures: {}, cartTotal: 0, observed: {}, observedText: [], observedTextBy: {}, dataIssues: [], ...gateProfile,
+      // The size the task asks for, else S in real-shop mode (the shops are searched for size S only); Demo checks only a stated size.
+      size: sizeInTask(options.taskContext) ?? (options.mode === "real" ? "S" : undefined) };
     if (options.followUpFrom) {
       this.pairingCartReady = attachCart(options.adapter, options.followUpFrom.cartRef);
       this.gateState.inCart = structuredClone(options.followUpFrom.inCart ?? []); this.gateState.cartTotal = options.followUpFrom.cartTotal ?? 0;
