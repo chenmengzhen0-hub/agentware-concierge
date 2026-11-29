@@ -6,17 +6,80 @@ import { hasTerm, sizeInTask } from "./gate.ts";
 import { inferGender } from "./product-gender.ts";
 import { isSizeFree, shoppingCategory, usesNumericSizes } from "./knowledge/categories.ts";
 
-const otherRecipient = /男朋友|老公|女朋友|老婆|(?:给|替|帮|送)\s*(?:他|她|别人|(?:我|你|他|她)?(?:的)?\s*(?:爸|妈|父亲|母亲|朋友|家人|儿子|女儿|哥哥|弟弟|姐姐|妹妹|丈夫|先生|爱人|伴侣|对象|男友|女友|妻子|太太|同事|同学|室友|老板|闺蜜|兄弟|孩子|宝宝|爷爷|奶奶|外公|外婆|侄子|侄女|外甥))|他(?:的|穿)|\bfor\s+(?:him|her|someone(?: else)?|(?:my|a|our|their|his|her)\s+(?:partner|boyfriend|girlfriend|husband|wife|friend|dad|mom|mum|father|mother|son|daughter|brother|sister|child(?:ren)?|colleague|co-?worker|boss|roommate|flatmate|kids?|baby|grandma|grandpa|grandmother|grandfather|nephew|niece))\b/i;
+const recipientWords = {
+  men: ["他|男朋友|老公|爸|父亲|儿子|哥哥|弟弟|丈夫|先生|男友|兄弟|爷爷|外公|侄子|外甥(?!女)", "him|boyfriend|husband|dad|father|son|brother|grandpa|grandfather|nephew"],
+  women: ["她|女朋友|老婆|妈|母亲|女儿|姐姐|妹妹|妻子|太太|女友|闺蜜|奶奶|外婆|侄女|外甥女", "her|girlfriend|wife|mom|mum|mother|daughter|sister|grandma|grandmother|niece"],
+  unknown: ["别人|朋友|家人|爱人|伴侣|对象|同事|同学|室友|老板|孩子|宝宝", "someone(?: else)?|partner|friend|child(?:ren)?|colleague|co-?worker|boss|roommate|flatmate|kids?|baby"],
+} as const;
+type Recipient = keyof typeof recipientWords;
+const groups = Object.keys(recipientWords) as Recipient[];
+const words = (language: 0 | 1) => groups.map(group => recipientWords[group][language]).join("|");
+const recipientPattern = new RegExp(
+  String.raw`(?:给|替|帮|送)\s*[我你他她]?的?\s*(${words(0)})|\bfor\s+(?:(?:my|a|our|their|his|her)\s+)?(${words(1)})\b|(男朋友|老公|女朋友|老婆|[他她](?=的|穿))`, "gi");
+const exactWords = groups.map(group => ({
+  group, patterns: recipientWords[group].map(words => new RegExp("^(?:" + words + ")$", "i")),
+}));
+const measuredMenswear = /男士|男款|\b(?:men['’]s|menswear)\b/i;
+
+function otherRecipient(task: string): Recipient | undefined {
+  const matches = new Set<Recipient>();
+  for (const [, zh, en, implicit] of task.matchAll(recipientPattern)) {
+    const match = exactWords.find(words => words.patterns[en ? 1 : 0]!.test((en ?? zh ?? implicit)!));
+    if (match) matches.add(match.group);
+  }
+  return matches.size > 1 ? "unknown" : matches.values().next().value;
+}
 const selfRecipient = /(?:给|替|为)(?:我)?自己|\bfor (?:myself|me)\b/i;
 
 export function shopsForSomeoneElse(task: string): boolean {
-  const measured = /身高|体重|\d\s*(?:cm|kg)\b/i.test(task);
-  return otherRecipient.test(task) ||
-    (!selfRecipient.test(task) && measured && /男士|男款|\b(?:men['’]s|menswear)\b/i.test(task));
+  const measured = /身高|体重|\d\s*(?:(?:cm|m|kg|ft|lbs?)\b|米|公斤|斤)/i.test(task);
+  return otherRecipient(task) !== undefined || (!selfRecipient.test(task) && measured && measuredMenswear.test(task));
+}
+
+/**
+ * General letter-size chart (upper bounds, exclusive). It is a general reference, not any shop's own chart:
+ * neither TALA, AYBL nor mock.shop publishes a size chart in the catalogue data Shop MCP / Storefront returns.
+ */
+const GENERAL_CHART = {
+  men: { sizes: ["S", "M", "L", "XL", "XXL"], heightCm: [170, 177, 184, 190, Infinity], weightKg: [60, 70, 80, 90, Infinity] },
+  women: { sizes: ["XS", "S", "M", "L", "XL"], heightCm: [155, 162, 168, 174, Infinity], weightKg: [45, 53, 60, 68, Infinity] },
+} as const;
+
+function recipientChart(task: string): keyof typeof GENERAL_CHART | undefined {
+  const recipient = otherRecipient(task);
+  return recipient === "unknown" ? undefined : recipient ?? (measuredMenswear.test(task) ? "men" : undefined);
+}
+
+/** Indices on one chart axis; a value within 2 of a band edge also offers the neighbouring size. */
+function bands(value: number, upper: readonly number[]): number[] {
+  const i = upper.findIndex(bound => value < bound);
+  const out = [i];
+  if (i > 0 && value - upper[i - 1]! < 2) out.push(i - 1);
+  if (i < upper.length - 1 && upper[i]! - value <= 2) out.push(i + 1);
+  return out;
+}
+
+/**
+ * Sizes to offer as buttons, from a general chart. One clear fit gives one size; a single measurement,
+ * a value near a band edge, or height and weight that disagree give the two ends. The person still picks.
+ */
+export function suggestedSizes(task: string, heightCm?: number, weightKg?: number): { chart: "men" | "women"; sizes: string[] } | undefined {
+  const chart = recipientChart(task);
+  if (!chart || (heightCm === undefined && weightKg === undefined) ||
+      (heightCm !== undefined && !(heightCm >= 120 && heightCm <= 220)) ||
+      (weightKg !== undefined && !(weightKg >= 30 && weightKg <= 200))) return undefined;
+  const { sizes, heightCm: h, weightKg: w } = GENERAL_CHART[chart];
+  const picked = [...(heightCm !== undefined ? bands(heightCm, h) : []), ...(weightKg !== undefined ? bands(weightKg, w) : [])];
+  let low = Math.min(...picked), high = Math.max(...picked);
+  if (low === high && (heightCm === undefined || weightKg === undefined)) {
+    // Only one measurement: offer the next size up as well (or down at the top of the chart).
+    if (high < sizes.length - 1) high += 1; else low -= 1;
+  }
+  return { chart, sizes: low === high ? [sizes[low]!] : [sizes[low]!, sizes[high]!] };
 }
 
 /** A recipient can supply their size, but never inherit the shopper's default. */
-export function taskSize(task: string, fallback?: string): Pick<Profile, "size" | "sizeClarification"> {
+export function taskSize(task: string, fallback?: string): Pick<Profile, "size" | "sizeClarification" | "sizeOptions"> {
   const category = shoppingCategory(task);
   if (isSizeFree(category)) return { size: undefined, sizeClarification: undefined };
   const numeric = usesNumericSizes(category)
@@ -24,10 +87,28 @@ export function taskSize(task: string, fallback?: string): Pick<Profile, "size" 
     : undefined;
   const size = numeric?.[1] ?? numeric?.[2] ?? sizeInTask(task);
   if (size || !shopsForSomeoneElse(task)) return { size: size ?? fallback, sizeClarification: undefined };
-  const height = task.match(/(?:身高\s*[:：]?\s*(\d+(?:\.\d+)?))|(\d+(?:\.\d+)?)\s*cm\b/i);
-  const weight = task.match(/(?:体重\s*[:：]?\s*(\d+(?:\.\d+)?)(?![\d.]|\s*(?:斤|lbs?\b)))|(\d+(?:\.\d+)?)\s*(?:kg\b|公斤)/i);
-  const measurements = [height && `${height[1] ?? height[2]} cm`, weight && `${weight[1] ?? weight[2]} kg`].filter(Boolean).join(", ");
-  return { size: undefined, sizeClarification: `This is for someone else${measurements ? ` (${measurements})` : ""}, and you didn't give a size, so I didn't guess one. Tell me their size (${usesNumericSizes(category) ? "e.g. size 7" : "e.g. M or L"}) and I'll continue.` };
+  const height = task.match(/(?<![\d.])(-?\d+(?:\.\d+)?)\s*(cm\b|m\b|米(\d+)?)/i);
+  const weight = task.match(/(?<![\d.])(-?\d+(?:\.\d+)?)\s*(kg\b|公斤|斤)/i);
+  const bareHeight = task.match(/身高\s*[:：]?\s*(-?\d+(?:\.\d+)?)(?![\d.]|\s*[a-z])/i);
+  const bareWeight = task.match(/体重\s*[:：]?\s*(-?\d+(?:\.\d+)?)(?![\d.]|\s*[a-z])/i);
+  const unsupported = /\d\s*(?:(?:lbs?|pounds?|ft|feet|foot|inch(?:es)?|oz|stones?|yd|mm|g)\b|磅|英尺|英寸|盎司|克|毫米)|(?:身高|体重|\bheight\b|\bweight\b)\s*[:：]?\s*-?\d+(?:\.\d+)?\s*(?!(?:cm|m|kg)\b)[a-z]+\b/i.test(task);
+  const wrongAxis = /(?:身高|\bheight\b)\s*[:：]?\s*-?\d+(?:\.\d+)?\s*(?:kg\b|公斤|斤)|(?:体重|\bweight\b)\s*[:：]?\s*-?\d+(?:\.\d+)?\s*(?:cm\b|m\b|米)/i.test(task);
+  const heightCm = height
+    ? /^cm$/i.test(height[2]!) ? Number(height[1]) : Number((Number(height[3] ? height[1] + "." + height[3] : height[1]) * 100).toFixed(9))
+    : bareHeight ? Number(bareHeight[1]) : undefined;
+  const weightKg = weight ? Number(weight[1]) / (weight[2] === "斤" ? 2 : 1) : bareWeight ? Number(bareWeight[1]) : undefined;
+  const measurements = [heightCm !== undefined && `${heightCm} cm`, weightKg !== undefined && `${weightKg} kg`].filter(Boolean).join(", ");
+  const base = `This is for someone else${measurements ? ` (${measurements})` : ""}, and you didn't give a size, so I didn't guess one.`;
+  const suggestion = usesNumericSizes(category) || unsupported || wrongAxis ? undefined : suggestedSizes(task, heightCm, weightKg);
+  if (!suggestion) return { size: undefined, sizeClarification: `${base} Tell me their size (${usesNumericSizes(category) ? "e.g. size 7" : "e.g. M or L"}) and I'll continue.` };
+  const sizes = suggestion.sizes.join(" or ");
+  const [small, large] = suggestion.sizes;
+  const scale: readonly string[] = GENERAL_CHART[suggestion.chart].sizes;
+  const range = !large ? "" : scale.indexOf(large) - scale.indexOf(small!) === 1
+    ? " It falls between two sizes, so I won't pick for you."
+    : ` Height and weight point to different sizes (${small} and ${large}), so I won't pick.`;
+  return { size: undefined, sizeOptions: [...suggestion.sizes],
+    sizeClarification: `${base} A rough estimate from ${heightCm !== undefined && weightKg !== undefined ? "height and weight" : heightCm !== undefined ? "height" : "weight"} is ${sizes} — this is not the shop's size chart.${range} Pick a size, or tell me theirs, and I'll continue.` };
 }
 
 export function taskProfile<T extends Profile>(task: string, base: T): T & { soft: string[]; styles: StyleDirection[] } {
@@ -45,6 +126,7 @@ export function taskProfile<T extends Profile>(task: string, base: T): T & { sof
   const styles = resolveStyles([...(base.styles ?? []), ...soft.flatMap(term => /^would rather avoid:/i.test(term) ? [] : stylesInText(term))], task);
   return { ...base, required: required.filter(term => !descriptive(term)), soft, styles,
     avoided: [...new Set([...base.avoided, ...taskTerms(task).avoided.filter(isMaterial)])],
+    sizeOptions: undefined, // never carried over from an earlier question
     ...taskSize(task, base.size),
     ...inferGender(task, [...base.required, ...(base.about ?? [])]),
     perItemMax: Number.isFinite(limit) ? Math.min(base.perItemMax, limit) : base.perItemMax };

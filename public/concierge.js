@@ -232,6 +232,16 @@ export function shouldShowAdjust(data) {
     (state.status === "waiting_for_human" && state.addedThisRun === true && Array.isArray(state.cartSnapshot) && state.cartSnapshot.length > 0));
 }
 
+/** Rough size estimates, only while the size question is open. */
+export function sizeButtons(state) {
+  return awaitingSize(state || {}) && Array.isArray(state.profile.sizeOptions) ? state.profile.sizeOptions.filter((size) => typeof size === "string") : [];
+}
+
+/** A size button says the size for the person, exactly like typing "L" back: same route, same Gate. */
+function replySize(size, sizeFor) {
+  return post("/api/start", { task: size, sizeFor, holdBack: $("hold-back").checked });
+}
+
 function awaitingSize(state) {
   return state.status === "stopped" && Boolean(state.profile?.sizeClarification) && state.lastDecision === state.profile.sizeClarification;
 }
@@ -637,7 +647,7 @@ function renderIssues(data) {
 }
 function renderStop(data) {
   const card = $("stop-card"), report = data.stopReport; card.hidden = data.state?.status !== "stopped" || !report;
-  if (!card.hidden) { const count = report?.uncertain?.length || 0; const uncertain = count ? ` ${count} request${count === 1 ? "" : "s"} may still be billed.` : ""; const reason = publicReason(report?.reason || data.state?.lastDecision, "I stopped before anything else changed."); const parts = [node("h2", "", "Stopped")]; if (data.state?.mode === "mock") parts.push(demoBadge()); parts.push(node("p", "", `${reason}${/[.!?]$/.test(reason) ? "" : "."}${uncertain}`)); if (data.state?.demoFallback) { const button = node("button", "demo-shop-button", "Use Demo shop"); button.onclick = () => startDemoShop(); parts.push(button); } card.replaceChildren(...parts); }
+  if (!card.hidden) { const count = report?.uncertain?.length || 0; const uncertain = count ? ` ${count} request${count === 1 ? "" : "s"} may still be billed.` : ""; const reason = publicReason(report?.reason || data.state?.lastDecision, "I stopped before anything else changed."); const parts = [node("h2", "", "Stopped")]; if (data.state?.mode === "mock") parts.push(demoBadge()); parts.push(node("p", "", `${reason}${/[.!?]$/.test(reason) ? "" : "."}${uncertain}`)); for (const size of data.runDir ? sizeButtons(data.state) : []) { const button = node("button", "size-button", `Use ${size}`); button.onclick = () => replySize(size, data.runDir); parts.push(button); } if (data.state?.demoFallback) { const button = node("button", "demo-shop-button", "Use Demo shop"); button.onclick = () => startDemoShop(); parts.push(button); } card.replaceChildren(...parts); }
 }
 function renderPreferences(preferences) {
   const card = $("preference-card"); card.hidden = !preferences; if (!preferences) return;
