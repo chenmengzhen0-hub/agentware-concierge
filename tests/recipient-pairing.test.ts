@@ -300,19 +300,51 @@ test("a size given for the new piece never relabels the handed-off line", () => 
   assert.match(rules, /target size applies to the new piece only/);
 });
 
-test("someone else's size: a general chart suggests sizes, says it isn't the shop's chart, and never picks one", () => {
+test("someone else's size: a rough estimate says it isn't the shop's chart and never picks one", () => {
   const between = taskSize("身高180 体重70KG的男士连帽衫");
   assert.equal(between.size, undefined);
   assert.deepEqual(between.sizeOptions, ["M", "L"]);
-  assert.match(between.sizeClarification!, /general men's size chart.*M or L.*not this shop's own chart.*won't pick for you/);
+  assert.match(between.sizeClarification!, /rough estimate.*M or L.*not the shop's size chart.*falls between two sizes.*won't pick for you/);
+  assert.doesNotMatch(between.sizeClarification!, /oversized|general size chart/i);
   assert.doesNotMatch(between.sizeClarification!, /size S\b/);
   assert.deepEqual(suggestedSizes("给他买卫衣", 180, 75)?.sizes, ["L"]);
   assert.deepEqual(suggestedSizes("给他买卫衣", 180)?.sizes, ["L", "XL"], "height only gives two sizes");
   assert.deepEqual(suggestedSizes("for my girlfriend, a hoodie", undefined, 50)?.sizes, ["S", "M"], "weight only gives two sizes");
   assert.deepEqual(suggestedSizes("给他买卫衣", 165, 85)?.sizes, ["S", "XL"], "height and weight that disagree give both ends");
+  const different = taskSize("给他买卫衣 165cm 85kg");
+  assert.match(different.sizeClarification!, /Height and weight point to different sizes \(S and XL\), so I won't pick/);
+  assert.doesNotMatch(different.sizeClarification!, /between/);
   assert.equal(taskSize("for my partner, a hoodie, 180 cm").sizeOptions, undefined, "unknown gender: just ask");
   assert.equal(taskSize("男士连帽衫 L码").sizeOptions, undefined);
   assert.equal(taskSize("身高180 体重70KG的男士连帽衫 L码").size, "L");
+});
+
+test("recipient measurements normalize supported units and reject implausible or unsupported measurements", () => {
+  for (const measures of ["1.8m 150斤", "1米8 150斤", "180cm 75公斤", "身高180 体重75kg"]) {
+    const result = taskSize(`给丈夫买卫衣 ${measures}`);
+    assert.match(result.sizeClarification!, /180 cm, 75 kg/);
+    assert.deepEqual(result.sizeOptions, ["L"]);
+  }
+  for (const measures of ["0cm 0kg", "999cm 999kg", "180cm 150lbs", "6ft 75kg", "身高180 体重75磅", "身高180 体重75cm"]) {
+    const result = taskSize(`给他买卫衣 ${measures}`);
+    assert.equal(result.sizeOptions, undefined);
+    assert.match(result.sizeClarification!, /Tell me their size/);
+  }
+  assert.match(taskSize("给他买卫衣 0m 0斤").sizeClarification!, /0 cm, 0 kg/);
+  assert.match(taskSize("给他买卫衣 999cm 1998斤").sizeClarification!, /999 cm, 999 kg/);
+});
+
+test("recipient classification is shared with the size question; shoes ask for numeric size", () => {
+  assert.equal(suggestedSizes("给我丈夫买卫衣", 180, 75)?.chart, "men");
+  for (const task of ["给伴侣买卫衣 180cm 75kg", "a hoodie for my colleague, 180cm 75kg"]) {
+    const result = taskSize(task, "S");
+    assert.equal(result.size, undefined);
+    assert.equal(result.sizeOptions, undefined);
+    assert.match(result.sizeClarification!, /Tell me their size/);
+  }
+  const shoes = taskSize("给他买鞋 180 70kg", "S");
+  assert.equal(shoes.sizeOptions, undefined);
+  assert.match(shoes.sizeClarification!, /e\.g\. size 7/);
 });
 
 test("size buttons appear only while the size question is open", () => {

@@ -27,11 +27,13 @@ interface ServiceOptions { runsRoot: string; runFactory: (request?: StartRequest
 
 export class ConciergeService {
   private active?: Promise<unknown>;
+  private revision = 0;
   constructor(private options: ServiceOptions) {}
   async startRun(request?: StartRequest): Promise<{ accepted: true; runDir: string } | { accepted: false; reason: string }> {
     if (existsSync(join(this.options.runsRoot, "STOP"))) return { accepted: false, reason: STOP_LOCKED };
     if (this.active) return { accepted: false, reason: "A task is already running" };
     const runner = this.options.runFactory(request);
+    this.revision += 1;
     this.active = runner.run().catch((error) => ({ status: "stopped", error: error instanceof Error ? error.message : String(error) })).finally(() => { this.active = undefined; });
     return { accepted: true, runDir: runner.runDir };
   }
@@ -63,6 +65,7 @@ export class ConciergeService {
   }
   async waitForIdle(): Promise<void> { await this.active; }
   isRunning(): boolean { return Boolean(this.active); }
+  startRevision(): number { return this.revision; }
   async latest(): Promise<{ runDir?: string; state?: any; timeline: any[] }> {
     const dirs = (await readdir(this.options.runsRoot, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
     const name = dirs.at(-1);

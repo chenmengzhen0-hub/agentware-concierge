@@ -147,7 +147,7 @@ export function shoppingCategory(task: string): string | undefined {
   if (/\b(?:hoodies?|half[- ]zip)\b|连帽|帽衫/i.test(task)) return "hoodies";
   if (/\b(?:crewnecks?|sweatshirts?|sweaters?|jumpers?)\b|圆领卫衣|毛衣|针织衫/i.test(task)) return "sweatshirts";
   if (/\b(?:puffers?|coats?|jackets?)\b|羽绒服|棉服|大衣|风衣/i.test(task)) return "jackets";
-  if (/\b(?:sneakers?|runners?|trainers?|shoes?)\b|运动鞋|跑鞋|球鞋/i.test(task) &&
+  if (/\b(?:sneakers?|runners?|trainers?|shoes?)\b|运动鞋|跑鞋|球鞋|买鞋/i.test(task) &&
       !/\b(?:slides?|sandals?|slippers?)\b|拖鞋|凉鞋/i.test(task)) return "sneakers";
   if (/\b(?:hats?|caps?|beanies?)\b|帽子|针织帽|毛线帽|棒球帽|鸭舌帽/i.test(task)) return "hats";
   if (/\b(?:bags?|backpacks?|frontpacks?|totes?)\b|包包|背包|手提包|挎包|[个只款]\s*包(?!装)|^\s*包\s*$/i.test(task)) return "bags";

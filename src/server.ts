@@ -376,6 +376,7 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === "POST" && url.pathname === "/api/start") {
       const parsed = await readJsonBody(request); const task = typeof parsed.task === "string" ? parsed.task : "";
+      const boundSize = Object.hasOwn(parsed, "sizeFor");
       // No model key: Ask uses the Demo shop, but only Alex's exact task uses the fixed demo search.
       // The fixed real-store flow stays available only as `npm run demo:real`.
       const keyless = !apiKeys.config() || process.env.MODEL === "scripted";
@@ -389,10 +390,17 @@ const server = createServer(async (request, response) => {
       let result;
       // Exception (documented in README): a keyless "goes with this" may continue a real-shop cart that a keyed run
       // already handed off, with the fixed pairing flow at that same shop. Every other keyless path is Demo only.
-      if (!body.useDemo) {
-        const generation = clearGeneration; const latest = await latestRun();
+      if (boundSize || !body.useDemo) {
+        const generation = clearGeneration; const revision = service.startRevision(); const latest = await latestRun();
         const state = generation === clearGeneration ? latest.state : undefined;
         const reply = sizeReply(state, task);
+        if (boundSize) {
+          const size = task.trim().toUpperCase();
+          if (typeof parsed.sizeFor !== "string" || parsed.sizeFor !== latest.runDir || !reply ||
+              service.isRunning() || revision !== service.startRevision() ||
+              !(/^(XXS|XS|S|M|L|XL|XXL)$/.test(size) || state.profile.sizeOptions?.includes(size)))
+            return json(response, 409, { accepted: false, reason: "That size question is no longer open. Nothing was changed." });
+        }
         const match = isPairingRequest(task) && state?.status === "waiting_for_human" && state.cartSnapshot?.length;
         if (reply && keyless && state.mode === "real" && !state.pairing)
           return json(response, 409, { accepted: false, reason: "Add a model key to continue this real-shop task." });
@@ -403,6 +411,7 @@ const server = createServer(async (request, response) => {
             profile.gender ? { gender: profile.gender, genderSource: profile.genderSource } : undefined);
         } else if (reply) result = await service.startFollowUp(state, task, latest.runDir, holdBack);
       }
+      if (!result && boundSize) return json(response, 409, { accepted: false, reason: "That size question is no longer open. Nothing was changed." });
       result ??= await service.startRun({ task, taskContext: task, profile, previousCart: [], mode, holdBack }); await broadcast(); return json(response, result.accepted ? 202 : 409, result);
     }
     if (request.method === "POST" && url.pathname === "/api/follow-up") {
