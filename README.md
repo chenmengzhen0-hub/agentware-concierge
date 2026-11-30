@@ -4,6 +4,8 @@ A Life Admin agent for one household chore: buying the things you need. It does 
 
 Every action the model proposes goes through a server-side Gate before it touches a shop. The Gate checks the allowlist, the hard lines, the budget and your preferences against what the shop actually returned, not what the model claims. The red emergency-stop button cancels local in-flight requests and locks new work.
 
+**Demo video (2:43):** https://youtu.be/b2c8uneMSEs
+
 ## Run it in 15 minutes (no account, no API key)
 
 Requirements: Node.js 22 or newer, internet access to `mock.shop`.
